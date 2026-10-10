@@ -377,10 +377,21 @@ composes it), and `COOKIE_SECURE="false"` because the service is plain HTTP.
 값을 삭제로 치면 서버 ID만 고치려던 관리자가 봇을 죽인다.
 
 봇은 토큰이 비어 있으면 죽지 않고 30초마다 다시 읽다가 값이 들어오면 접속하고, 값이
-바뀌면 스스로 재접속한다(`SETTINGS_POLL_MS`). 그래서 새 서버에 올리는 순서는
+바뀌면 스스로 재접속한다(`SETTINGS_POLL_MS`). 연결이 끊기거나 로그인이 실패해도 같은
+설정으로 다시 시도한다 — 30초에서 시작해 10분까지 늘어나는 백오프이고(`lib/reconciler.ts`),
+`isReady()`가 거짓인 채 1분이 지난 좀비 연결도 버리고 다시 붙는다. "설정이 바뀌었을 때만
+다시 붙는다"로 두면 네트워크가 한 번 끊긴 순간 봇이 영구히 오프라인이 되고, 같은 값을
+다시 저장해도 아무 일이 일어나지 않는다. 그래서 새 서버에 올리는 순서는
 **컨테이너 기동 → `ADMIN_BOOTSTRAP_*`로 최초 관리자 → 로그인 → `/admins`에서 디스코드 세
 값 입력 → 30초 뒤 봇 접속**이다. 그 입력 전까지 봇은 응답하지 않는다. env 폴백은 두지
 않았다 — 두면 봇이 안 붙을 때 원인이 DB인지 env인지 헷갈린다.
+
+**이 변경을 기존 서버에 처음 올릴 때는 봇이 말없이 멈춘다.** 서버 `.env`의 `DISCORD_*`는
+이제 읽히지 않고 `DiscordSetting` 행은 비어 있기 때문이다. env를 DB로 옮기는 마이그레이션은
+둘 수 없다(마이그레이션은 env를 못 읽는다). 그러니 배포 직후 `/admins`에서 앱 ID·서버 ID·
+봇 토큰 세 값을 손으로 다시 넣어야 하고, 넣기 전에 서버 `.env`에서 그 값들을 복사해 둬야
+한다. 입력을 마친 뒤 서버 `.env`의 `DISCORD_*` 네 줄을 손으로 지운다 — `git archive`는
+덮어쓰기만 하므로 `.env.prod.example`에서 줄이 사라진 것만으로는 서버 파일이 정리되지 않는다.
 
 The server checkout is a plain file copy, not a git clone. Deploying means
 syncing the tree and rebuilding, so anything not committed here exists only

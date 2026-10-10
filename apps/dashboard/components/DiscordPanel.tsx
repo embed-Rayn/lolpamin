@@ -109,7 +109,13 @@ export function DiscordPanel({
           <input
             name="token"
             type="password"
-            autoComplete="off"
+            // autoComplete="off"는 크롬이 비밀번호 칸에서 일부러 무시한다. "new-password"가
+            // 표준 회피책이고, data-* 둘은 1Password/LastPass용이다. 이게 없으면 관리자가
+            // 같은 사이트의 로그인 비밀번호를 이 칸에 자동으로 채워 넣은 채 저장하게 되고
+            // — 칸이 ••••라 본인은 모른다 — 봇 토큰이 그 비밀번호로 덮어써진다.
+            autoComplete="new-password"
+            data-1p-ignore
+            data-lpignore="true"
             placeholder={status.tokenSet ? "비워 두면 지금 토큰을 그대로 씁니다" : "포털의 Bot 탭에서 받은 토큰"}
             className="rounded-lg border border-ink/[.09] bg-inset px-3 py-2 text-[13px]"
           />
