@@ -1,10 +1,6 @@
-import { Client, Collection, Events, GatewayIntentBits, type ChatInputCommandInteraction } from "discord.js";
+import { Client, Collection, Events, GatewayIntentBits } from "discord.js";
 import { prisma } from "@lolpamin/db";
-import * as mmrCommand from "./commands/mmr";
-import * as leaderboardCommand from "./commands/leaderboard";
-import * as rankingAramCommand from "./commands/ranking-aram";
-import * as recordCommand from "./commands/record";
-import * as siteCommand from "./commands/site";
+import { ALL_COMMANDS, commandPayloads, type BotCommand } from "./commands";
 import {
   SETTINGS_POLL_MS,
   credentialsChanged,
@@ -12,27 +8,30 @@ import {
   type BotCredentials,
 } from "./lib/discord-settings";
 
-interface Command {
-  data: { name: string };
-  execute(interaction: ChatInputCommandInteraction): Promise<void>;
-}
-
-const commands = new Collection<string, Command>();
-for (const command of [
-  mmrCommand,
-  leaderboardCommand,
-  rankingAramCommand,
-  recordCommand,
-  siteCommand,
-]) {
+const commands = new Collection<string, BotCommand>();
+for (const command of ALL_COMMANDS) {
   commands.set(command.data.name, command);
 }
 
-function createClient(): Client {
+function createClient(guildId: string | null): Client {
   const client = new Client({ intents: [GatewayIntentBits.Guilds] });
 
-  client.once(Events.ClientReady, (readyClient) => {
+  client.once(Events.ClientReady, async (readyClient) => {
     console.log(`Logged in as ${readyClient.user.tag}`);
+
+    if (!guildId) {
+      console.warn("서버 ID가 설정되지 않아 슬래시 명령어를 등록하지 않았습니다");
+      return;
+    }
+    try {
+      // 등록은 배포한 코드와 디스코드의 명령어 목록을 맞추는 일이라, 붙을 때마다
+      // 다시 한다. 멱등이고(PUT) 하루 한도에 비해 재시작 횟수는 무시할 만하다.
+      const registered = await readyClient.application.commands.set(commandPayloads(), guildId);
+      console.log(`Registered ${registered.size} guild commands`);
+    } catch (error) {
+      // 등록에 실패해도 접속은 유지한다 — 이미 등록돼 있던 명령어는 계속 동작한다.
+      console.error("슬래시 명령어 등록 실패:", error);
+    }
   });
 
   client.on(Events.InteractionCreate, async (interaction) => {
@@ -84,7 +83,7 @@ async function reconcile(): Promise<void> {
     return;
   }
 
-  const fresh = createClient();
+  const fresh = createClient(next.guildId);
   try {
     await fresh.login(next.token);
     client = fresh;

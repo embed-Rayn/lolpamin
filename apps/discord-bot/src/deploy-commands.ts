@@ -1,40 +1,36 @@
 import { REST, Routes } from "discord.js";
-import * as mmrCommand from "./commands/mmr";
-import * as leaderboardCommand from "./commands/leaderboard";
-import * as rankingAramCommand from "./commands/ranking-aram";
-import * as recordCommand from "./commands/record";
-import * as siteCommand from "./commands/site";
+import { prisma } from "@lolpamin/db";
+import { commandPayloads } from "./commands";
+import { readBotCredentials } from "./lib/discord-settings";
 
-const REQUIRED_ENV_VARS = ["DISCORD_TOKEN", "DISCORD_APP_ID", "DISCORD_GUILD_ID"] as const;
-
-for (const key of REQUIRED_ENV_VARS) {
-  if (!process.env[key]) {
-    throw new Error(`Missing required env var: ${key}`);
-  }
-}
-
-const commandPayloads = [
-  mmrCommand.data.toJSON(),
-  leaderboardCommand.data.toJSON(),
-  rankingAramCommand.data.toJSON(),
-  recordCommand.data.toJSON(),
-  siteCommand.data.toJSON(),
-];
-
-const rest = new REST().setToken(process.env.DISCORD_TOKEN!);
-
+/**
+ * 수동 등록용 스크립트. 평소에는 봇이 접속할 때 스스로 등록하므로 쓸 일이 없고,
+ * "봇을 띄우지 않고 명령어만 밀어 넣고 싶을 때"를 위해 남긴다. 설정은 .env가 아니라
+ * DB에서 읽는다 — 설정의 진실의 원천은 /admins 하나뿐이다.
+ */
 async function main() {
-  const appId = process.env.DISCORD_APP_ID!;
-  const guildId = process.env.DISCORD_GUILD_ID!;
+  const { appId, guildId, token } = await readBotCredentials(prisma);
 
-  const result = await rest.put(Routes.applicationGuildCommands(appId, guildId), {
-    body: commandPayloads,
-  });
+  const missing = [
+    appId === null ? "앱 ID" : null,
+    guildId === null ? "서버 ID" : null,
+    token === null ? "봇 토큰" : null,
+  ].filter((v): v is string => v !== null);
 
-  console.log(`Registered ${(result as unknown[]).length} guild commands:`, commandPayloads.map((c) => c.name));
+  if (missing.length > 0) {
+    throw new Error(`디스코드 설정이 비어 있습니다 (${missing.join(", ")}). /admins에서 입력해 주세요.`);
+  }
+
+  const payloads = commandPayloads();
+  const rest = new REST().setToken(token!);
+  const result = await rest.put(Routes.applicationGuildCommands(appId!, guildId!), { body: payloads });
+
+  console.log(`Registered ${(result as unknown[]).length} guild commands`);
 }
 
-main().catch((error) => {
-  console.error("Failed to register commands:", error);
-  process.exit(1);
-});
+main()
+  .catch((error) => {
+    console.error("Failed to register commands:", error);
+    process.exitCode = 1;
+  })
+  .finally(() => prisma.$disconnect());
