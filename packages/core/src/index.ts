@@ -1,5 +1,6 @@
 export * from "./mmr";
 export * from "./inactivity";
+export * from "./voice-activity";
 export * from "./get-display-name";
 export * from "./parse-kakao-nickname";
 export * from "./normalize-kakao-nickname";
