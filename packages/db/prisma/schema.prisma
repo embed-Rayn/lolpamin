@@ -268,6 +268,23 @@ model MmrSetting {
   updatedById String?
 }
 
+// 디스코드 연결 설정. MmrSetting과 같은 싱글턴(id는 DISCORD_SETTING_ID로 고정).
+// SiteSetting에 합치지 않는 이유는 token 때문이다 — 그 행은 브랜딩·테마 조회가
+// 통째로 읽어 가는데 거기에 토큰이 섞이면 언젠가 클라이언트 컴포넌트의 props로
+// 흘러나간다. 테이블을 나누면 그 실수가 구조적으로 불가능해진다.
+model DiscordSetting {
+  id       String  @id
+  appId    String?
+  guildId  String?
+  // 봇 토큰. 평문이다 — 암호화하려면 키가 또 .env에 살아야 하는데 .env를 없애는 것이
+  // 이 변경의 목적이라 자기모순이다. 대신 화면으로 되돌려 보내지 않는다
+  // (getDiscordSettingsStatus 참고).
+  token    String?
+
+  updatedAt   DateTime @updatedAt
+  updatedById String?
+}
+
 // 검증된 PUUID로만 만드는 라이엇 계정. 한 회원이 부계정을 여러 개 가질 수 있으므로 Member 1:N이다.
 //
 // 소스는 둘뿐이다 — 리플레이 메타데이터, Riot Account-V1 응답. 둘 다 라이엇이 준 PUUID다.
