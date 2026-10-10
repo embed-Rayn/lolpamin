@@ -1,7 +1,13 @@
 import { afterAll, beforeEach, describe, expect, it } from "vitest";
 import { PrismaClient } from "@lolpamin/db";
 import { resetDatabase } from "@lolpamin/db/src/test-utils";
-import { closeStaleSessions, endSession, heartbeat, startSession } from "./voice-sessions";
+import {
+  closeStaleSessions,
+  endSession,
+  heartbeat,
+  markActiveIfQualified,
+  startSession,
+} from "./voice-sessions";
 
 const databaseUrlTest = process.env.DATABASE_URL_TEST;
 if (!databaseUrlTest) {
@@ -163,5 +169,92 @@ describe("closeStaleSessions", () => {
     await startSession(prisma, "discord-user-2", AT("2026-10-01T20:00:00Z"));
 
     expect(await closeStaleSessions(prisma)).toBe(2);
+  });
+});
+
+async function member(discordUserId: string, lastActiveAt: Date | null) {
+  return prisma.member.create({
+    data: { discordUserId, discordHandle: discordUserId, lastActiveAt },
+  });
+}
+
+async function lastActiveOf(discordUserId: string) {
+  const row = await prisma.member.findUniqueOrThrow({ where: { discordUserId } });
+  return row.lastActiveAt;
+}
+
+describe("markActiveIfQualified", () => {
+  it("does nothing while the open session is still short", async () => {
+    await member(USER, null);
+    await startSession(prisma, USER, AT("2026-10-01T20:00:00Z"));
+    await heartbeat(prisma, [USER], AT("2026-10-01T20:30:00Z"));
+
+    expect(await markActiveIfQualified(prisma, USER)).toBe(false);
+    expect(await lastActiveOf(USER)).toBeNull();
+  });
+
+  it("raises lastActiveAt once the session passes the threshold", async () => {
+    await member(USER, null);
+    await startSession(prisma, USER, AT("2026-10-01T20:00:00Z"));
+    // heartbeat()로 상황을 만들지 않는다 — 그쪽도 markActiveIfQualified를 부르므로
+    // 이 함수가 "처음으로 올리는" 경로를 보지 못하게 된다. 세션만 직접 늘린다.
+    await prisma.voiceSession.updateMany({
+      where: { discordUserId: USER, endedAt: null },
+      data: { lastSeenAt: AT("2026-10-01T21:05:00Z") },
+    });
+
+    expect(await markActiveIfQualified(prisma, USER)).toBe(true);
+    expect(await lastActiveOf(USER)).toEqual(AT("2026-10-01T21:05:00Z"));
+  });
+
+  it("is idempotent — a second call does not claim to have raised anything", async () => {
+    await member(USER, null);
+    await startSession(prisma, USER, AT("2026-10-01T20:00:00Z"));
+    await prisma.voiceSession.updateMany({
+      where: { discordUserId: USER, endedAt: null },
+      data: { lastSeenAt: AT("2026-10-01T21:05:00Z") },
+    });
+
+    expect(await markActiveIfQualified(prisma, USER)).toBe(true);
+    expect(await markActiveIfQualified(prisma, USER)).toBe(false);
+    expect(await lastActiveOf(USER)).toEqual(AT("2026-10-01T21:05:00Z"));
+  });
+
+  // 경기 저장도 lastActiveAt을 올린다. 음성이 그 값을 뒤로 당기면 어제 내전을 뛴
+  // 사람이 미활동으로 바뀐다.
+  it("never moves lastActiveAt backwards", async () => {
+    await member(USER, AT("2026-10-05T00:00:00Z"));
+    await startSession(prisma, USER, AT("2026-10-01T20:00:00Z"));
+    await heartbeat(prisma, [USER], AT("2026-10-01T21:05:00Z"));
+
+    expect(await markActiveIfQualified(prisma, USER)).toBe(false);
+    expect(await lastActiveOf(USER)).toEqual(AT("2026-10-05T00:00:00Z"));
+  });
+
+  // 길드 임포트 전에 음성에 들어온 사람. 세션은 이미 기록됐고, 붙일 회원이 없을 뿐이다.
+  it("is a no-op for a discord user who is not a member row yet", async () => {
+    await startSession(prisma, USER, AT("2026-10-01T20:00:00Z"));
+    await heartbeat(prisma, [USER], AT("2026-10-01T21:05:00Z"));
+
+    expect(await markActiveIfQualified(prisma, USER)).toBe(false);
+  });
+
+  it("uses the closed session's end time, not the call time", async () => {
+    await member(USER, null);
+    await startSession(prisma, USER, AT("2026-10-01T20:00:00Z"));
+    await endSession(prisma, USER, AT("2026-10-01T21:30:00Z"));
+
+    expect(await lastActiveOf(USER)).toEqual(AT("2026-10-01T21:30:00Z"));
+  });
+});
+
+describe("heartbeat marks activity", () => {
+  it("raises lastActiveAt for a member whose open session crossed the threshold", async () => {
+    await member(USER, null);
+    await startSession(prisma, USER, AT("2026-10-01T20:00:00Z"));
+
+    await heartbeat(prisma, [USER], AT("2026-10-01T21:05:00Z"));
+
+    expect(await lastActiveOf(USER)).toEqual(AT("2026-10-01T21:05:00Z"));
   });
 });
