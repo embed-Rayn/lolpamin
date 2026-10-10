@@ -9,6 +9,11 @@ import { setSiteTheme } from "@/lib/mutations/set-site-theme";
 import { SetBrandingValidationError, setBranding } from "@/lib/mutations/set-branding";
 import { deleteHomeBanner, HomeBannerValidationError, setHomeBanner } from "@/lib/mutations/home-banners";
 import { MmrConfigValidationError, updateMmrConfig } from "@/lib/mutations/update-mmr-config";
+import {
+  DiscordSettingsValidationError,
+  clearDiscordToken,
+  setDiscordSettings,
+} from "@/lib/mutations/set-discord-settings";
 import type { BannerVariant, RatingResetKind } from "@lolpamin/db";
 
 interface AdminActionResult {
@@ -188,6 +193,40 @@ export async function deleteHomeBannerAction(variant: BannerVariant, slot: numbe
   }
 
   revalidatePath("/");
+  revalidatePath("/admins");
+  return { error: null };
+}
+
+export async function setDiscordSettingsAction(formData: FormData): Promise<AdminActionResult> {
+  const acting = await requireAdmin();
+
+  try {
+    await setDiscordSettings(prisma, {
+      appId: String(formData.get("appId") ?? ""),
+      guildId: String(formData.get("guildId") ?? ""),
+      // 빈 문자열은 "변경 없음"이다 — setDiscordSettings가 그렇게 다룬다. 토큰은 화면에
+      // 보이지 않으므로, 빈 칸을 삭제로 치면 서버 ID만 고치려던 관리자가 봇을 죽인다.
+      token: String(formData.get("token") ?? ""),
+      updatedById: acting.id,
+    });
+  } catch (error) {
+    if (error instanceof DiscordSettingsValidationError) return { error: error.errors.join("\n") };
+    return { error: "디스코드 설정을 저장하지 못했습니다" };
+  }
+
+  revalidatePath("/admins");
+  return { error: null };
+}
+
+export async function clearDiscordTokenAction(): Promise<AdminActionResult> {
+  const acting = await requireAdmin();
+
+  try {
+    await clearDiscordToken(prisma, acting.id);
+  } catch {
+    return { error: "토큰을 지우지 못했습니다" };
+  }
+
   revalidatePath("/admins");
   return { error: null };
 }
