@@ -282,6 +282,19 @@ MMR 변화는 같은 경기의 `GameParticipant.replayPuuid`(그 회원이 뛴 �
 연결의 필요를 없애지 않는다 — 그래서 라이엇 계정으로 경기를 뛰는 회원도 디코나 카톡 한쪽이
 비어 있으면 여전히 반쪽으로 집계된다. 의도적인 차이이고 버그가 아니다.
 
+봇은 디스코드 음성 채널 체류를 `VoiceSession`에 기록한다 — 읽기 전용이던 봇이 DB에
+쓰는 유일한 곳이다. 한 행이 체류 한 번이고 길이는 `(endedAt ?? lastSeenAt) - joinedAt`.
+봇이 5분마다 `lastSeenAt`을 갱신하므로 봇이 죽어 `endedAt`을 못 남긴 세션도 길이가
+무한히 자라지 않고, 기동할 때 `closeStaleSessions`가 그런 세션을 마지막 하트비트 시각으로
+닫는다. 채널 이동은 같은 세션으로 본다 — 재는 것은 "어느 방"이 아니라 "음성에 있었는가"다.
+연속 `VOICE_ACTIVE_SESSION_MINUTES`(60분)를 넘긴 체류는 그 회원의 `lastActiveAt`을 세션의
+끝으로 올린다. 뒤로 당기지는 않는다 — 경기 저장도 같은 컬럼을 올린다. 회원 FK가 없어서
+길드 임포트 전에 음성에 들어온 사람의 세션도 남고, 그 사람이 나중에 회원이 되면 그때부터
+갱신이 붙는다.
+
+봇 재시작은 한 시간짜리 체류를 30분 둘로 쪼갤 수 있다. 받아들인 비용이다 — 대안(세션
+이어붙이기)은 봇이 꺼져 있던 동안 나갔다 들어온 사람을 구별할 수 없어 더 틀린다.
+
 ## Skins
 
 Three site-wide skins — `clean` (default, the light blue reference design), `pink`
