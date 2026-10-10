@@ -9,7 +9,7 @@ Management system for a Korean LoL (League of Legends) friend group. Tracks an i
 npm-workspaces monorepo, one shared Postgres:
 
 - `apps/dashboard` — Next.js 14 App Router admin UI. Read-only member roster (`/member-info`), operator roster editor (`/member-admin`), account linking, captain team draft, inactivity report, KakaoTalk export upload, admin login and admin management. Writes are gated on an admin session; reads are public.
-- `apps/discord-bot` — discord.js read-only slash commands: `/mmr` (본인 MMR·칼바람 MMR과 각 순위), `/랭킹` (MMR TOP 10), `/ranking-aram` (칼바람 MMR TOP 10), `/전적` (지정한 디스코드 유저의 MMR과 내전 횟수), `/사이트` (사이트 주소 안내, 유일하게 DB를 보지 않는 명령어). A new command must be added in three places — its own file under `src/commands/`, the `commands` collection in `src/index.ts`, and `commandPayloads` in `src/deploy-commands.ts` — and only takes effect after `npm run deploy-commands --workspace=discord-bot`.
+- `apps/discord-bot` — discord.js read-only slash commands: `/mmr` (본인 MMR·칼바람 MMR과 각 순위), `/랭킹` (MMR TOP 10), `/ranking-aram` (칼바람 MMR TOP 10), `/전적` (지정한 디스코드 유저의 MMR과 내전 횟수), `/사이트` (사이트 주소 안내, 유일하게 DB를 보지 않는 명령어). A new command must be added in two places — its own file under `src/commands/`, and `ALL_COMMANDS` in `src/commands/index.ts` — and takes effect the next time the bot connects: it registers its own commands on `ClientReady`. `npm run deploy-commands --workspace=discord-bot` still exists for pushing commands without starting the bot, and it reads the same settings from the database.
 - `packages/db` — Prisma schema + a single shared `prisma` client singleton.
 - `packages/core` — pure domain functions (MMR, inactivity, display name, nickname parsing and normalisation, account-match scoring). No I/O, fully unit-tested.
 
@@ -368,6 +368,19 @@ against the wrong shape. The bot never migrates.
 Server-side `.env` follows `.env.prod.example`, not `.env.example`: it has
 `POSTGRES_PASSWORD` and the admin bootstrap pair, no `DATABASE_URL` (compose
 composes it), and `COOKIE_SECURE="false"` because the service is plain HTTP.
+
+디스코드 설정(앱 ID·서버 ID·봇 토큰)은 `.env`에 없다 — `DiscordSetting` 싱글턴 행에
+있고 `/admins`의 「디스코드 연결」 패널에서 넣는다. 토큰은 Postgres에 평문으로 저장되고
+화면으로는 절대 되돌려 보내지 않으므로(`getDiscordSettingsStatus`는 `tokenSet` 불리언만
+준다), 관리자 계정을 가진 사람은 토큰을 **바꿀** 수는 있어도 **볼** 수는 없다. 빈 토큰
+입력은 "변경 없음"이고 삭제는 「토큰 지우기」 버튼뿐이다 — 토큰이 안 보이는 칸에서 빈
+값을 삭제로 치면 서버 ID만 고치려던 관리자가 봇을 죽인다.
+
+봇은 토큰이 비어 있으면 죽지 않고 30초마다 다시 읽다가 값이 들어오면 접속하고, 값이
+바뀌면 스스로 재접속한다(`SETTINGS_POLL_MS`). 그래서 새 서버에 올리는 순서는
+**컨테이너 기동 → `ADMIN_BOOTSTRAP_*`로 최초 관리자 → 로그인 → `/admins`에서 디스코드 세
+값 입력 → 30초 뒤 봇 접속**이다. 그 입력 전까지 봇은 응답하지 않는다. env 폴백은 두지
+않았다 — 두면 봇이 안 붙을 때 원인이 DB인지 env인지 헷갈린다.
 
 The server checkout is a plain file copy, not a git clone. Deploying means
 syncing the tree and rebuilding, so anything not committed here exists only

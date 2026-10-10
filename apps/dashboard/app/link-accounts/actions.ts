@@ -19,6 +19,7 @@ import {
   REFRESH_RIOT_IDS_ERRORS,
   type RiotIdRefreshResult,
 } from "@/lib/mutations/refresh-riot-account-ids";
+import { getDiscordCredentials } from "@/lib/queries/discord-settings";
 
 // absorb/release가 일부러 던지는 한글 안내만 그대로 보여준다. findUniqueOrThrow 같은
 // Prisma 예외는 영어 스택이 섞인 긴 문자열이라 관리자 화면에 그대로 띄우지 않는다.
@@ -77,10 +78,9 @@ export interface ImportDiscordMembersActionResult {
 export async function importDiscordMembersAction(): Promise<ImportDiscordMembersActionResult> {
   await requireAdmin();
 
-  const token = process.env.DISCORD_TOKEN;
-  const guildId = process.env.DISCORD_GUILD_ID;
+  const { token, guildId } = await getDiscordCredentials(prisma);
   if (!token || !guildId) {
-    return { result: null, error: "DISCORD_TOKEN 또는 DISCORD_GUILD_ID가 설정되지 않았습니다." };
+    return { result: null, error: "디스코드 설정이 비어 있습니다. /admins에서 봇 토큰과 서버 ID를 입력해 주세요." };
   }
 
   try {
