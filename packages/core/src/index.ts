@@ -13,6 +13,7 @@ export * from "./riot-hint";
 export * from "./score-riot-account-match";
 export * from "./displayed-rating";
 export * from "./theme";
+export * from "./discord-settings";
 export * from "./svg-sanitize";
 export * from "./parse-riot-id";
 export * from "./game-detail";
