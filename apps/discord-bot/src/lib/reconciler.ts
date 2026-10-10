@@ -45,12 +45,20 @@ export interface ReconcilerDeps<C> {
   onError?(error: unknown): void;
 }
 
-export interface Reconciler {
+export interface Reconciler<C> {
   /** 한 번 맞춰 본다. **절대 던지지 않는다** — 폴링 타이머가 이걸 믿고 돈다. */
   tick(): Promise<void>;
+  /**
+   * 지금 붙어 있는 클라이언트. 아직 안 붙었거나 끊겼으면 null이다.
+   *
+   * 음성 하트비트처럼 "지금 누가 접속해 있나"를 물어야 하는 쪽을 위한 것이다.
+   * 호출자가 따로 클라이언트를 들고 있지 않게 하는 것이 요점 — 수명을 가진 쪽이
+   * 하나여야 이미 버린 연결을 읽는 일이 생기지 않는다.
+   */
+  current(): C | null;
 }
 
-export function createReconciler<C>(deps: ReconcilerDeps<C>): Reconciler {
+export function createReconciler<C>(deps: ReconcilerDeps<C>): Reconciler<C> {
   let client: C | null = null;
   let active: BotCredentials | null = null;
   let connectedAt = 0;
@@ -122,6 +130,8 @@ export function createReconciler<C>(deps: ReconcilerDeps<C>): Reconciler {
   }
 
   return {
+    current: () => client,
+
     async tick(): Promise<void> {
       if (running) return;
       running = true;

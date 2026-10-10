@@ -3,6 +3,7 @@ import { prisma } from "@lolpamin/db";
 import { ALL_COMMANDS, commandPayloads, type BotCommand } from "./commands";
 import { SETTINGS_POLL_MS, readBotCredentials } from "./lib/discord-settings";
 import { createReconciler } from "./lib/reconciler";
+import { closeStaleSessions, endSession, heartbeat, startSession } from "./lib/voice-sessions";
 
 const commands = new Collection<string, BotCommand>();
 for (const command of ALL_COMMANDS) {
@@ -10,10 +11,26 @@ for (const command of ALL_COMMANDS) {
 }
 
 function createClient(guildId: string | null): Client {
-  const client = new Client({ intents: [GatewayIntentBits.Guilds] });
+  const client = new Client({ intents: [GatewayIntentBits.Guilds, GatewayIntentBits.GuildVoiceStates] });
 
   client.once(Events.ClientReady, async (readyClient) => {
     console.log(`Logged in as ${readyClient.user.tag}`);
+
+    try {
+      // 지난 실행이 닫지 못한 세션부터 닫는다. 닫지 않으면 그 세션의 길이가 영원히
+      // 자라 모두가 영원히 "활동 중"이 된다.
+      const closed = await closeStaleSessions(prisma);
+      if (closed > 0) console.log(`Closed ${closed} voice sessions left open by the previous run`);
+
+      const now = new Date();
+      for (const guild of readyClient.guilds.cache.values()) {
+        for (const state of guild.voiceStates.cache.values()) {
+          if (state.channelId && state.member) await startSession(prisma, state.member.id, now);
+        }
+      }
+    } catch (error) {
+      console.error("Failed to reconcile voice sessions on startup:", error);
+    }
 
     if (!guildId) {
       console.warn("서버 ID가 설정되지 않아 슬래시 명령어를 등록하지 않았습니다");
@@ -27,6 +44,26 @@ function createClient(guildId: string | null): Client {
     } catch (error) {
       // 등록에 실패해도 접속은 유지한다 — 이미 등록돼 있던 명령어는 계속 동작한다.
       console.error("슬래시 명령어 등록 실패:", error);
+    }
+  });
+
+  client.on(Events.VoiceStateUpdate, async (before, after) => {
+    const discordUserId = after.member?.id ?? before.member?.id;
+    if (!discordUserId) return;
+
+    const wasIn = before.channelId !== null;
+    const isIn = after.channelId !== null;
+    // 채널 이동(둘 다 채널 있음)은 아무것도 하지 않는다 — 재는 것은 "어느 방에
+    // 있었나"가 아니라 "음성에 있었나"이고, 여기서 세션을 갈아치우면 한 시간짜리
+    // 체류가 둘로 쪼개진다. 음소거 같은 상태 변화도 같은 이유로 걸러진다.
+    if (wasIn === isIn) return;
+
+    try {
+      if (isIn) await startSession(prisma, discordUserId, new Date());
+      else await endSession(prisma, discordUserId, new Date());
+    } catch (error) {
+      // 수집 실패로 봇이 죽으면 명령어까지 멈춘다. 한 건을 잃는 쪽이 낫다.
+      console.error("Failed to record a voice state change:", error);
     }
   });
 
@@ -82,6 +119,34 @@ const reconciler = createReconciler<Client>({
   onError: (error) => console.error("디스코드에 연결하지 못했습니다 — 토큰과 네트워크를 확인해 주세요:", error),
 });
 
+/**
+ * 음성에 있는 사람들의 lastSeenAt을 갱신하는 간격. 이 값이 곧 "봇이 죽었을 때 세션
+ * 길이가 얼마나 과소 계상되는가"의 상한이다 — 5분이면 한 시간 판정에 영향이 없다.
+ */
+const VOICE_HEARTBEAT_MS = 5 * 60_000;
+
+/**
+ * 지금 음성 채널에 있는 사람 전원을 훑어 "아직 거기 있더라"를 남긴다.
+ * 클라이언트는 리컨실러에게 묻는다 — 수명을 가진 쪽이 하나여야 이미 버린 연결을
+ * 읽는 일이 생기지 않는다.
+ */
+async function runVoiceHeartbeat(): Promise<void> {
+  try {
+    const client = reconciler.current();
+    if (!client || !client.isReady()) return;
+
+    const inVoice = new Set<string>();
+    for (const guild of client.guilds.cache.values()) {
+      for (const state of guild.voiceStates.cache.values()) {
+        if (state.channelId && state.member) inVoice.add(state.member.id);
+      }
+    }
+    await heartbeat(prisma, [...inVoice], new Date());
+  } catch (error) {
+    console.error("Voice heartbeat failed:", error);
+  }
+}
+
 async function main(): Promise<void> {
   await prisma.$connect();
   // 첫 틱도 던지지 않는다(tick이 삼킨다). 대시보드 컨테이너가 마이그레이션을 끝내기
@@ -90,6 +155,10 @@ async function main(): Promise<void> {
   setInterval(() => {
     void reconciler.tick();
   }, SETTINGS_POLL_MS);
+
+  setInterval(() => {
+    void runVoiceHeartbeat();
+  }, VOICE_HEARTBEAT_MS);
 }
 
 process.on("unhandledRejection", (reason) => {

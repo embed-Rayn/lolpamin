@@ -317,3 +317,38 @@ describe("createReconciler — an unconfigured install", () => {
     expect(h.state.attempts).toBe(1);
   });
 });
+
+// 하트비트가 "지금 음성에 누가 있나"를 물으려면 살아 있는 클라이언트가 필요하다.
+// index.ts에 모듈 변수를 다시 두는 대신 리컨실러에게 묻는다 — 클라이언트의 수명을
+// 가진 쪽이 하나여야 좀비 연결을 읽는 일이 생기지 않는다.
+describe("createReconciler — current()", () => {
+  it("is null before anything has connected", () => {
+    const h = harness({ credentials: CREDS("tok-1") });
+
+    expect(h.reconciler.current()).toBeNull();
+  });
+
+  it("hands back the live client once connected", async () => {
+    const h = harness({ credentials: CREDS("tok-1") });
+    await h.reconciler.tick();
+
+    expect(h.reconciler.current()).toBe(h.state.created[0]);
+  });
+
+  it("is null again after a failed reconnect, so callers do not use a destroyed client", async () => {
+    const h = harness({ credentials: CREDS("tok-1"), connect: (n) => (n === 1 ? "ok" : "fail") });
+    await h.reconciler.tick();
+
+    h.state.credentials = CREDS("tok-2");
+    await h.reconciler.tick();
+
+    expect(h.reconciler.current()).toBeNull();
+  });
+
+  it("is null while the install is unconfigured", async () => {
+    const h = harness({ credentials: CREDS(null) });
+    await h.reconciler.tick();
+
+    expect(h.reconciler.current()).toBeNull();
+  });
+});
