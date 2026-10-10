@@ -11,6 +11,45 @@ import type { PrismaClient } from "@lolpamin/db";
 const VOICE_ACTIVE_SESSION_MS = VOICE_ACTIVE_SESSION_MINUTES * 60_000;
 
 /**
+ * 한 사람의 세션 쓰기를 순서대로 흘린다.
+ *
+ * startSession은 "열린 세션이 있나" 조회와 create 사이에서 await로 양보한다. 그 틈에
+ * 같은 사람의 퇴장 이벤트가 끼어들면 endSession은 아직 없는 행을 못 닫고, 뒤이은
+ * create가 **영원히 열린 행**을 남긴다. 그 행 하나면 이후 그 사람의 모든 체류가
+ * 기록에서 사라지고(새 세션이 안 열린다), 2분 방문이 "연속 60분"으로 통과한다.
+ *
+ * 봇 프로세스는 하나뿐이라 프로세스 안의 직렬화로 충분하다. 봇을 두 벌 띄우게 되면
+ * 이것만으로는 부족하고 `("discordUserId") WHERE "endedAt" IS NULL` 부분 유니크
+ * 인덱스가 필요해진다 — Prisma 스키마로는 표현할 수 없어 지금은 두지 않았다.
+ */
+const queues = new Map<string, Promise<unknown>>();
+
+function serialize<T>(discordUserId: string, task: () => Promise<T>): Promise<T> {
+  const previous = queues.get(discordUserId) ?? Promise.resolve();
+  const next = previous.then(task, task);
+  // 앞선 작업의 실패가 뒤를 막지 않게 하고, 마지막 작업이 끝나면 키를 치운다.
+  const settled = next.then(
+    () => undefined,
+    () => undefined,
+  );
+  queues.set(discordUserId, settled);
+  void settled.then(() => {
+    if (queues.get(discordUserId) === settled) queues.delete(discordUserId);
+  });
+  return next;
+}
+
+/**
+ * 이 음성 상태를 체류로 셀 것인가. 채널이 없으면 당연히 아니고, 길드의 AFK 채널도
+ * 아니다 — 디스코드가 자리를 비운 사람을 그리로 옮겨 놓은 것이라, 그걸 체류로 세면
+ * /inactive가 찾으라고 만든 바로 그 사람이 영원히 목록에 안 뜬다.
+ */
+export function countsAsVoicePresence(channelId: string | null, afkChannelId: string | null): boolean {
+  if (channelId === null) return false;
+  return channelId !== afkChannelId;
+}
+
+/**
  * 이 사람의 가장 최근 세션이 임계값을 넘겼으면 회원의 lastActiveAt을 그 세션의 끝으로
  * 올린다. 올렸으면 true.
  *
@@ -52,13 +91,15 @@ export async function markActiveIfQualified(prisma: PrismaClient, discordUserId:
  * "음성에 있었나"다.
  */
 export async function startSession(prisma: PrismaClient, discordUserId: string, at: Date): Promise<void> {
-  const open = await prisma.voiceSession.findFirst({
-    where: { discordUserId, endedAt: null },
-    select: { id: true },
-  });
-  if (open) return;
+  await serialize(discordUserId, async () => {
+    const open = await prisma.voiceSession.findFirst({
+      where: { discordUserId, endedAt: null },
+      select: { id: true },
+    });
+    if (open) return;
 
-  await prisma.voiceSession.create({ data: { discordUserId, joinedAt: at, lastSeenAt: at } });
+    await prisma.voiceSession.create({ data: { discordUserId, joinedAt: at, lastSeenAt: at } });
+  });
 }
 
 /**
@@ -66,9 +107,11 @@ export async function startSession(prisma: PrismaClient, discordUserId: string, 
  * 퇴장 이벤트만 받는 경우가 있고, 거기서 던지면 게이트웨이 핸들러가 죽는다.
  */
 export async function endSession(prisma: PrismaClient, discordUserId: string, at: Date): Promise<void> {
-  await prisma.voiceSession.updateMany({
-    where: { discordUserId, endedAt: null },
-    data: { endedAt: at, lastSeenAt: at },
+  await serialize(discordUserId, async () => {
+    await prisma.voiceSession.updateMany({
+      where: { discordUserId, endedAt: null },
+      data: { endedAt: at, lastSeenAt: at },
+    });
   });
 
   await markActiveIfQualified(prisma, discordUserId);
@@ -87,8 +130,14 @@ export async function heartbeat(prisma: PrismaClient, discordUserIds: string[], 
   });
 
   // 5분마다 한 번, 음성에 있는 사람 수만큼. 40명 모임에서 많아야 수십 건이다.
+  // 건별로 감싼다 — 한 사람의 조회가 실패했다고 뒤에 오는 전원을 건너뛰면,
+  // 그 틱에서 60분을 넘긴 다른 사람들의 활동 표시가 통째로 사라진다.
   for (const discordUserId of discordUserIds) {
-    await markActiveIfQualified(prisma, discordUserId);
+    try {
+      await markActiveIfQualified(prisma, discordUserId);
+    } catch (error) {
+      console.error(`Failed to mark voice activity for ${discordUserId}:`, error);
+    }
   }
 }
 
@@ -103,13 +152,57 @@ export async function heartbeat(prisma: PrismaClient, discordUserIds: string[], 
  * 돌려주는 값은 닫은 세션 수 — 로그에 찍어 재시작의 흔적을 남긴다.
  */
 export async function closeStaleSessions(prisma: PrismaClient): Promise<number> {
+  return closeOpenSessions(prisma, { endedAt: null });
+}
+
+/**
+ * 지금 음성에 있는 사람들 **말고** 열려 있는 세션을 닫는다. 하트비트가 5분마다 부른다.
+ *
+ * 기동 시 정리(closeStaleSessions)만으로는 부족하다 — ClientReady는 클라이언트당 한 번만
+ * 오므로, 게이트웨이가 재접속하며 퇴장 이벤트를 흘리면 봇을 재시작하기 전까지 그 행이
+ * 열린 채 남는다. 하트비트는 "지금 누가 있나"를 이미 알고 있으니 그 정보로 고친다.
+ *
+ * 호출자는 그 명단을 **믿을 수 있을 때만** 불러야 한다. 길드 캐시가 비어 있는 순간에
+ * 부르면 전원을 닫아 버린다(index.ts가 그것을 가드한다).
+ */
+export async function closeAbsentSessions(
+  prisma: PrismaClient,
+  presentDiscordUserIds: string[],
+): Promise<number> {
+  return closeOpenSessions(prisma, {
+    endedAt: null,
+    ...(presentDiscordUserIds.length > 0
+      ? { discordUserId: { notIn: presentDiscordUserIds } }
+      : {}),
+  });
+}
+
+/**
+ * 열린 세션을 마지막으로 확인된 시각으로 닫고, 그중 임계값을 넘긴 체류의 주인에게
+ * 활동 표시를 남긴다.
+ *
+ * 표시를 여기서 하는 것이 중요하다. 60분을 넘겼는데 표시만 못 한 체류가 조용히 닫히고
+ * 나면, 그 사람의 다음 짧은 세션이 "가장 최근"이 되어 그 체류는 영구히 유실된다.
+ */
+async function closeOpenSessions(
+  prisma: PrismaClient,
+  where: { endedAt: null; discordUserId?: { notIn: string[] } },
+): Promise<number> {
   const open = await prisma.voiceSession.findMany({
-    where: { endedAt: null },
-    select: { id: true, lastSeenAt: true },
+    where,
+    select: { id: true, discordUserId: true, lastSeenAt: true },
   });
 
   for (const session of open) {
     await prisma.voiceSession.update({ where: { id: session.id }, data: { endedAt: session.lastSeenAt } });
+  }
+
+  for (const discordUserId of new Set(open.map((s) => s.discordUserId))) {
+    try {
+      await markActiveIfQualified(prisma, discordUserId);
+    } catch (error) {
+      console.error(`Failed to mark voice activity for ${discordUserId}:`, error);
+    }
   }
 
   return open.length;

@@ -2,7 +2,9 @@ import { afterAll, beforeEach, describe, expect, it } from "vitest";
 import { PrismaClient } from "@lolpamin/db";
 import { resetDatabase } from "@lolpamin/db/src/test-utils";
 import {
+  closeAbsentSessions,
   closeStaleSessions,
+  countsAsVoicePresence,
   endSession,
   heartbeat,
   markActiveIfQualified,
@@ -256,5 +258,147 @@ describe("heartbeat marks activity", () => {
     await heartbeat(prisma, [USER], AT("2026-10-01T21:05:00Z"));
 
     expect(await lastActiveOf(USER)).toEqual(AT("2026-10-01T21:05:00Z"));
+  });
+});
+
+describe("countsAsVoicePresence", () => {
+  it("is false when the person is not in any channel", () => {
+    expect(countsAsVoicePresence(null, "afk-1")).toBe(false);
+  });
+
+  it("is true for an ordinary voice channel", () => {
+    expect(countsAsVoicePresence("general-voice", "afk-1")).toBe(true);
+  });
+
+  // 디스코드가 자리를 비운 사람을 AFK 채널로 옮겨 놓은 것이다. 그걸 체류로 세면
+  // /inactive가 찾으라고 만든 바로 그 사람이 영원히 목록에 안 뜬다.
+  it("is false for the guild's AFK channel", () => {
+    expect(countsAsVoicePresence("afk-1", "afk-1")).toBe(false);
+  });
+
+  it("is true everywhere when the guild has no AFK channel configured", () => {
+    expect(countsAsVoicePresence("general-voice", null)).toBe(true);
+  });
+});
+
+describe("startSession — concurrency", () => {
+  // 리뷰의 C1. findFirst가 await에서 양보하는 사이에 퇴장 이벤트가 끼어들면,
+  // endSession은 아직 없는 행을 못 닫고 그 뒤 create가 영원히 열린 행을 남긴다.
+  // 그 행 하나가 그 사람의 이후 모든 체류를 기록에서 지우고, 2분 방문을 "연속 60분"
+  // 으로 통과시킨다.
+  it("leaves no session open when a leave arrives while the join is still being written", async () => {
+    const joining = startSession(prisma, USER, AT("2026-10-01T20:00:00Z"));
+    await endSession(prisma, USER, AT("2026-10-01T20:00:01Z"));
+    await joining;
+
+    const rows = await sessions();
+    expect(rows).toHaveLength(1);
+    expect(rows[0].endedAt).not.toBeNull();
+  });
+
+  it("opens exactly one session when two join events race", async () => {
+    await Promise.all([
+      startSession(prisma, USER, AT("2026-10-01T20:00:00Z")),
+      startSession(prisma, USER, AT("2026-10-01T20:00:00Z")),
+    ]);
+
+    expect(await sessions()).toHaveLength(1);
+  });
+
+  it("does not serialise two different people against each other", async () => {
+    await Promise.all([
+      startSession(prisma, USER, AT("2026-10-01T20:00:00Z")),
+      startSession(prisma, "discord-user-2", AT("2026-10-01T20:00:00Z")),
+    ]);
+
+    expect(await sessions()).toHaveLength(1);
+    expect(await sessions("discord-user-2")).toHaveLength(1);
+  });
+});
+
+describe("closeAbsentSessions", () => {
+  // 리뷰의 I1. ClientReady는 클라이언트당 한 번만 오므로, 게이트웨이가 재접속하며
+  // 퇴장 이벤트를 흘리면 재시작 전까지 스스로 낫지 않는다. 하트비트는 "지금 누가
+  // 있나"를 이미 알고 있으니 그 정보로 고칠 수 있다.
+  it("closes an open session for someone who is no longer in voice", async () => {
+    await startSession(prisma, USER, AT("2026-10-01T20:00:00Z"));
+    await heartbeat(prisma, [USER], AT("2026-10-01T20:40:00Z"));
+
+    await closeAbsentSessions(prisma, []);
+
+    const [row] = await sessions();
+    // 마지막으로 확인된 시각까지만 센다 — 그 뒤로도 있었다는 증거가 없다.
+    expect(row.endedAt).toEqual(AT("2026-10-01T20:40:00Z"));
+  });
+
+  it("leaves alone the people who are still in voice", async () => {
+    await startSession(prisma, USER, AT("2026-10-01T20:00:00Z"));
+
+    await closeAbsentSessions(prisma, [USER]);
+
+    const [row] = await sessions();
+    expect(row.endedAt).toBeNull();
+  });
+
+  it("marks activity for a stay that had already passed the threshold", async () => {
+    await member(USER, null);
+    await startSession(prisma, USER, AT("2026-10-01T20:00:00Z"));
+    await prisma.voiceSession.updateMany({
+      where: { discordUserId: USER, endedAt: null },
+      data: { lastSeenAt: AT("2026-10-01T21:30:00Z") },
+    });
+
+    await closeAbsentSessions(prisma, []);
+
+    expect(await lastActiveOf(USER)).toEqual(AT("2026-10-01T21:30:00Z"));
+  });
+});
+
+describe("closeStaleSessions — marks activity too", () => {
+  // 리뷰의 I4. 60분을 넘겼는데 표시만 못 한 체류가 재시작 때 조용히 닫히고, 새로 열린
+  // 짧은 세션이 "최신"이 되면 그 체류는 영구히 유실된다.
+  it("raises lastActiveAt for a qualifying session it closes", async () => {
+    await member(USER, null);
+    await startSession(prisma, USER, AT("2026-10-01T20:00:00Z"));
+    await prisma.voiceSession.updateMany({
+      where: { discordUserId: USER, endedAt: null },
+      data: { lastSeenAt: AT("2026-10-01T21:30:00Z") },
+    });
+
+    await closeStaleSessions(prisma);
+
+    expect(await lastActiveOf(USER)).toEqual(AT("2026-10-01T21:30:00Z"));
+  });
+});
+
+describe("heartbeat — one failure must not skip everyone else", () => {
+  it("still marks the second person when the first one's lookup throws", async () => {
+    await member(USER, null);
+    await member("discord-user-2", null);
+    for (const id of [USER, "discord-user-2"]) {
+      await startSession(prisma, id, AT("2026-10-01T20:00:00Z"));
+    }
+    await prisma.voiceSession.updateMany({
+      where: { endedAt: null },
+      data: { lastSeenAt: AT("2026-10-01T21:30:00Z") },
+    });
+
+    // 첫 사람의 조회만 던지는 클라이언트. 나머지는 진짜 prisma로 넘긴다.
+    const flaky = {
+      ...prisma,
+      voiceSession: {
+        ...prisma.voiceSession,
+        updateMany: prisma.voiceSession.updateMany.bind(prisma.voiceSession),
+        findFirst: (args: { where: { discordUserId: string } }) => {
+          if (args.where.discordUserId === USER) return Promise.reject(new Error("boom"));
+          return prisma.voiceSession.findFirst(args as never);
+        },
+      },
+      member: prisma.member,
+    } as unknown as typeof prisma;
+
+    await heartbeat(flaky, [USER, "discord-user-2"], AT("2026-10-01T21:35:00Z"));
+
+    expect(await lastActiveOf("discord-user-2")).toEqual(AT("2026-10-01T21:35:00Z"));
   });
 });

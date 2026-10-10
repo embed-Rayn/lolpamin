@@ -3,7 +3,14 @@ import { prisma } from "@lolpamin/db";
 import { ALL_COMMANDS, commandPayloads, type BotCommand } from "./commands";
 import { SETTINGS_POLL_MS, readBotCredentials } from "./lib/discord-settings";
 import { createReconciler } from "./lib/reconciler";
-import { closeStaleSessions, endSession, heartbeat, startSession } from "./lib/voice-sessions";
+import {
+  closeAbsentSessions,
+  closeStaleSessions,
+  countsAsVoicePresence,
+  endSession,
+  heartbeat,
+  startSession,
+} from "./lib/voice-sessions";
 
 const commands = new Collection<string, BotCommand>();
 for (const command of ALL_COMMANDS) {
@@ -25,7 +32,15 @@ function createClient(guildId: string | null): Client {
       const now = new Date();
       for (const guild of readyClient.guilds.cache.values()) {
         for (const state of guild.voiceStates.cache.values()) {
-          if (state.channelId && state.member) await startSession(prisma, state.member.id, now);
+          if (!countsAsVoicePresence(state.channelId, guild.afkChannelId)) continue;
+          try {
+            // state.member는 멤버 캐시에 기대지만 state.id는 게이트웨이가 준 user_id
+            // 그대로라 항상 있다. 캐시에 없는 한 사람 때문에 그 사람의 체류가
+            // 통째로 기록되지 않는 일을 막는다.
+            await startSession(prisma, state.id, now);
+          } catch (error) {
+            console.error(`Failed to open a voice session for ${state.id}:`, error);
+          }
         }
       }
     } catch (error) {
@@ -48,14 +63,19 @@ function createClient(guildId: string | null): Client {
   });
 
   client.on(Events.VoiceStateUpdate, async (before, after) => {
-    const discordUserId = after.member?.id ?? before.member?.id;
+    // member가 아니라 id를 쓴다 — member는 멤버 캐시 조회라 비어 있을 수 있고,
+    // 그러면 퇴장 이벤트가 통째로 버려져 세션이 영원히 열린 채 남는다. id는
+    // 게이트웨이가 보낸 user_id 그대로다.
+    const discordUserId = after.id ?? before.id;
     if (!discordUserId) return;
 
-    const wasIn = before.channelId !== null;
-    const isIn = after.channelId !== null;
-    // 채널 이동(둘 다 채널 있음)은 아무것도 하지 않는다 — 재는 것은 "어느 방에
+    const afkChannelId = (after.guild ?? before.guild)?.afkChannelId ?? null;
+    const wasIn = countsAsVoicePresence(before.channelId, afkChannelId);
+    const isIn = countsAsVoicePresence(after.channelId, afkChannelId);
+    // 채널 이동(둘 다 세는 채널)은 아무것도 하지 않는다 — 재는 것은 "어느 방에
     // 있었나"가 아니라 "음성에 있었나"이고, 여기서 세션을 갈아치우면 한 시간짜리
     // 체류가 둘로 쪼개진다. 음소거 같은 상태 변화도 같은 이유로 걸러진다.
+    // AFK 채널로 옮겨지는 것은 "나감"으로 친다.
     if (wasIn === isIn) return;
 
     try {
@@ -135,13 +155,23 @@ async function runVoiceHeartbeat(): Promise<void> {
     const client = reconciler.current();
     if (!client || !client.isReady()) return;
 
+    // 길드 캐시가 비어 있으면 명단을 믿을 수 없다. 그대로 쓰면 아래 자가 치유가
+    // 음성에 있는 전원의 세션을 닫아 버린다.
+    if (client.guilds.cache.size === 0) return;
+
     const inVoice = new Set<string>();
     for (const guild of client.guilds.cache.values()) {
       for (const state of guild.voiceStates.cache.values()) {
-        if (state.channelId && state.member) inVoice.add(state.member.id);
+        if (countsAsVoicePresence(state.channelId, guild.afkChannelId)) inVoice.add(state.id);
       }
     }
-    await heartbeat(prisma, [...inVoice], new Date());
+
+    const present = [...inVoice];
+    await heartbeat(prisma, present, new Date());
+    // 기동 시 정리만으로는 못 잡는 것들을 여기서 치운다 — 게이트웨이 재접속으로
+    // 흘린 퇴장 이벤트, 그리고 어떤 이유로든 닫히지 못한 행.
+    const closed = await closeAbsentSessions(prisma, present);
+    if (closed > 0) console.log(`Closed ${closed} voice sessions whose owner is no longer in voice`);
   } catch (error) {
     console.error("Voice heartbeat failed:", error);
   }
