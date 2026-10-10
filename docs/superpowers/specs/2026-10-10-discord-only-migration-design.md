@@ -130,8 +130,11 @@ model VoiceSession {
 
 ### 판정 규칙
 
-`packages/core/src/inactivity.ts`에 순수 함수로 둔다. 세션 길이 계산과 판정은 한
-파일에 같이 둔다 — 둘을 나누면 "60분"이라는 상수가 어느 쪽에 사는지가 매번 질문이 된다.
+`packages/core`에 순수 함수로 둔다. 두 파일로 나눈다 — 체류 길이와 "자격을 갖춘 세션이
+있는가"는 `voice-activity.ts`(`VOICE_ACTIVE_SESSION_MINUTES`도 여기 산다), 경과일 계산과
+임계값 비교는 기존 `inactivity.ts`가 그대로 맡는다. 아래 "lastActiveAt의 운명"대로
+`/inactive`의 날짜 계산은 바뀌지 않으므로, `inactivity.ts`에서 빠지는 것은 카톡 자격
+필터 하나뿐이다.
 
 > 최근 **7일** 안에 끝난 체류 중 **끊김 없이 60분 이상**인 것이 하나라도 있으면 활동.
 > 없으면 미활동이고, **14일**까지 없으면 심각(장기 미활동).
@@ -195,7 +198,11 @@ model DiscordSetting {
 것이 목적이라 자기모순이다. 지금도 `.env` 평문이었고 DB 컨테이너는 호스트 포트를 열지
 않으므로 노출면이 늘지는 않는다. 다만 **"관리자 계정이 털리면 봇 토큰이 털린다"는
 것은 새로 생기는 사실**이다. 완화책은 입력란을 쓰기 전용으로 두는 것뿐이다 —
-조회할 때는 `설정됨 ••••`만 보이고, 비워 저장하면 삭제로 친다.
+조회할 때는 `설정됨 ••••`만 보인다.
+
+**빈 토큰 입력은 "변경 없음"이다, 삭제가 아니다.** 삭제는 별도의 「토큰 지우기」
+버튼으로만 한다. 빈 값을 삭제로 치면 서버 ID만 고치려고 저장을 누른 관리자가 봇을
+죽이게 되고, 토큰은 화면에 안 보이므로 본인은 무엇을 지웠는지도 모른다.
 
 ### `/admins`의 디스코드 패널
 
@@ -315,7 +322,14 @@ apps/dashboard/components/DiscordSetupGuide.tsx
 apps/dashboard/scripts/audit-kakao-only.ts
 apps/discord-bot/src/lib/voice-sessions.ts
 apps/discord-bot/src/lib/discord-settings.ts
+packages/core/src/voice-activity.ts
+packages/core/src/normalize-for-match.ts
 ```
+
+`normalize-for-match.ts`는 새 기능이 아니라 이사다. `normalizeForMatch`는 지금
+`kakao-match-key.ts`에 사는데 카톡과 무관한 범용 비교 함수라, 그 파일이 사라질 때 같이
+사라지면 `score-riot-account-match.ts`가 깨진다. 같은 이유로 `AccountMatchScore` 타입은
+`score-account-match.ts`에서 `score-riot-account-match.ts`로 옮긴다.
 
 봇은 대시보드의 `lib/`를 import할 수 없으므로(다른 앱이다) 설정 읽기를
 `apps/discord-bot/src/lib/discord-settings.ts`에 따로 둔다 —
