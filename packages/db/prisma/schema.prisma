@@ -219,6 +219,24 @@ model MentionLog {
   rawMessage  String?
 }
 
+// 한 사람의 음성 채널 체류 한 번. 회원 FK가 없다 — 길드 임포트 전에 음성에 들어온
+// 사람도 기록돼야 하고, 회원 삭제가 수집을 막아서는 안 된다. 회원과는 읽을 때
+// Member.discordUserId로 잇는다(ReplayPlayerStat이 puuid로 잇는 것과 같은 모양).
+//
+// 길이는 (endedAt ?? lastSeenAt) - joinedAt이다. 봇이 5분마다 lastSeenAt을 갱신하므로
+// 봇이 죽어 endedAt을 못 남긴 세션도 길이가 무한히 자라지 않는다.
+model VoiceSession {
+  id            String    @id @default(uuid())
+  discordUserId String
+  joinedAt      DateTime
+  lastSeenAt    DateTime
+  endedAt       DateTime?
+
+  @@index([discordUserId, joinedAt])
+  // 기동 시 "아직 안 닫힌 세션"을 훑는 조회가 이 인덱스를 탄다.
+  @@index([endedAt])
+}
+
 model Admin {
   id           String   @id @default(uuid())
   username     String   @unique
