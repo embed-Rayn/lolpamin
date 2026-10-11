@@ -1,7 +1,11 @@
-import { normalizeForMatch as normalize } from "./kakao-match-key";
-import { normalizeKakaoNickname, realNameFromKakaoNickname } from "./normalize-kakao-nickname";
-import { discordRiotHint, kakaoRiotHint } from "./riot-hint";
-import type { AccountMatchScore } from "./score-account-match";
+import { normalizeForMatch as normalize } from "./normalize-for-match";
+import { discordRiotHint } from "./riot-hint";
+
+/** 후보 한 명의 점수와 그 근거. 화면이 근거를 그대로 띄운다. */
+export interface AccountMatchScore {
+  score: number;
+  reasons: string[];
+}
 
 export interface RiotMatchPlayer {
   gameName: string;
@@ -12,7 +16,6 @@ export interface RiotMatchPlayer {
 
 export interface RiotMatchMember {
   realName: string | null;
-  kakaoNickname: string | null;
   discordDisplayName: string | null;
   riotId: string | null;
 }
@@ -51,11 +54,15 @@ function hintScore(hint: string | null, full: string, name: string): number {
   return related ? RIOT_ID_SIMILAR : 0;
 }
 
-/** 회원의 실명. 없으면 카톡 닉네임의 첫 조각에서 얻고, "선동엽 95"처럼 붙은 연도는 뗀다. */
+/**
+ * 회원의 실명. 손으로 적은 Member.realName이 유일한 소스다 — 카톡 닉네임의 첫 조각을
+ * 쓰던 폴백은 카톡과 함께 사라졌다. "선동엽 95"처럼 붙은 연도는 뗀다.
+ *
+ * 빈 문자열을 돌려줄 수 있고, 호출하는 쪽이 MIN_FRAGMENT_LENGTH로 거른다. 거르지 않으면
+ * 빈 조각이 모든 게임 닉에 "포함"되어 45점이 전원에게 붙는다.
+ */
 function realNameOf(member: RiotMatchMember): string {
-  const raw =
-    member.realName ??
-    (member.kakaoNickname ? realNameFromKakaoNickname(normalizeKakaoNickname(member.kakaoNickname)) : null);
+  const raw = member.realName;
   if (!raw) return "";
   return raw.replace(/\s+(\d{2}|19\d{2}|20\d{2})$/, "").trim();
 }
@@ -72,8 +79,10 @@ export function scoreRiotAccountMatch(player: RiotMatchPlayer, member: RiotMatch
   const name = normalize(player.gameName);
 
   const discord = discordRiotHint(member.discordDisplayName ?? "");
+  // 둘 다 사람이 손으로 적은 값이라 부정확하다. 계정의 출처가 아니라 힌트로만 쓰고,
+  // 둘 중 가장 센 신호 하나만 센다 — 같은 사실을 두 번 세면 오타 하나 없는 사람이
+  // 실제보다 유리해진다.
   const hints: Array<[string | null, string, string]> = [
-    [member.kakaoNickname ? kakaoRiotHint(member.kakaoNickname) : null, "카톡ID일치", "카톡ID유사"],
     [discord.riotId, "디코ID일치", "디코ID유사"],
     [member.riotId, "등록ID일치", "등록ID유사"],
   ];
@@ -114,9 +123,8 @@ export function scoreRiotAccountMatch(player: RiotMatchPlayer, member: RiotMatch
 }
 
 /**
- * 관리자 확인 없이 자동으로 배정해도 되는지. score-account-match의 isSoleCandidate와
- * 같은 사고방식이지만 문턱이 다르다 — 이쪽은 "손으로 적은 Riot ID가 정확히 맞았다"를
- * 최소 조건으로 요구한다.
+ * 관리자 확인 없이 자동으로 배정해도 되는지. "손으로 적은 Riot ID가 정확히 맞았다"를
+ * 최소 조건으로 요구한다 — 실명 조각(45)과 포지션(25)은 합쳐도 이 문턱에 못 미친다.
  */
 export function isAutoAssignable(topScore: number, secondScore: number): boolean {
   return topScore >= AUTO_ASSIGN_SCORE && topScore - secondScore >= AUTO_ASSIGN_GAP;

@@ -2,27 +2,22 @@ import { describe, expect, it } from "vitest";
 import { getDisplayName } from "./get-display-name";
 
 describe("getDisplayName", () => {
-  it("prefers realName when present", () => {
-    expect(
-      getDisplayName({ realName: "박병준", discordHandle: "handle", kakaoNickname: "kakao" })
-    ).toBe("박병준");
-  });
-
-  it("falls back to discordHandle when realName is missing", () => {
-    expect(getDisplayName({ realName: null, discordHandle: "handle", kakaoNickname: "kakao" })).toBe(
-      "handle"
+  it("prefers the hand-entered real name", () => {
+    expect(getDisplayName({ realName: "박병준", discordDisplayName: "늑구", discordHandle: "k._.dj" })).toBe(
+      "박병준",
     );
   });
 
-  it("falls back to kakaoNickname when realName and discordHandle are missing", () => {
-    expect(getDisplayName({ realName: null, discordHandle: null, kakaoNickname: "kakao" })).toBe(
-      "kakao"
-    );
+  // 핸들보다 별명이 먼저다. "k._.dj"로는 누구인지 알 수 없다.
+  it("falls back to the server nickname, which a person can actually recognise", () => {
+    expect(getDisplayName({ realName: null, discordDisplayName: "늑구", discordHandle: "k._.dj" })).toBe("늑구");
   });
 
-  it("falls back to '이름 미확인' when nothing is set", () => {
-    expect(getDisplayName({ realName: null, discordHandle: null, kakaoNickname: null })).toBe(
-      "이름 미확인"
-    );
+  it("falls back to the handle only when there is no nickname", () => {
+    expect(getDisplayName({ realName: null, discordDisplayName: null, discordHandle: "k._.dj" })).toBe("k._.dj");
+  });
+
+  it("says so plainly when nothing identifies the member", () => {
+    expect(getDisplayName({ realName: null, discordDisplayName: null, discordHandle: null })).toBe("이름 미확인");
   });
 });

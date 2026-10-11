@@ -1,6 +1,3 @@
-import { normalizeKakaoNickname } from "./normalize-kakao-nickname";
-import { readKakaoConvention } from "./kakao-match-key";
-
 /** 리플레이의 TEAM_POSITION 표기. 디코 닉네임의 한글 포지션을 여기로 옮긴다. */
 export const REPLAY_POSITIONS = ["TOP", "JUNGLE", "MIDDLE", "BOTTOM", "UTILITY"] as const;
 
@@ -26,17 +23,6 @@ const POSITION_PREFIXES: Array<[string, (typeof REPLAY_POSITIONS)[number]]> = [
 ];
 
 const ALL_POSITION_WORDS = ["올", "올포지션", "전체", "all"];
-
-/**
- * 카톡 닉네임 "실명/출생연도/게임닉#태그"의 세 번째 조각. 나이 자리가 숫자일 때만 관례로
- * 인정한다 — readKakaoConvention이 쓰는 판정과 같아서 두 함수가 같은 닉네임을 같게 본다.
- *
- * 반환값은 사람이 손으로 적은 문자열이라 오타가 섞여 있을 수 있다. 매칭 힌트로만 쓰고
- * RiotAccount 행을 만드는 근거로는 쓰지 않는다.
- */
-export function kakaoRiotHint(rawNickname: string): string | null {
-  return readKakaoConvention(normalizeKakaoNickname(rawNickname))?.riotId ?? null;
-}
 
 function toPosition(word: string): (typeof REPLAY_POSITIONS)[number] | "ALL" | null {
   const token = word.trim().toLowerCase();
