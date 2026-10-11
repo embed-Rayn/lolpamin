@@ -13,7 +13,6 @@ export async function getLeaderboard(
   field: "mmr" | "aramMmr" = "mmr"
 ): Promise<LeaderboardEntry[]> {
   const members = await prisma.member.findMany({
-    where: { mergedIntoId: null },
     orderBy: [{ [field]: "desc" }, { id: "asc" }],
     take: limit,
   });

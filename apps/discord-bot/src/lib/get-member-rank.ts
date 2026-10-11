@@ -5,6 +5,6 @@ export async function getMemberRank(
   mmr: number,
   field: "mmr" | "aramMmr" = "mmr",
 ): Promise<number> {
-  const higherCount = await prisma.member.count({ where: { [field]: { gt: mmr }, mergedIntoId: null } });
+  const higherCount = await prisma.member.count({ where: { [field]: { gt: mmr } } });
   return higherCount + 1;
 }

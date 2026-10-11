@@ -23,9 +23,9 @@ export async function execute(interaction: ChatInputCommandInteraction): Promise
   }
 
   const gameCount = await getGameCount(prisma, member.id);
-  // Deliberately no kakaoNickname fallback (unlike getDisplayName elsewhere) — this
-  // command exposes another member's identity in a public, non-ephemeral reply, and
-  // raw kakaoNickname values often embed real name/age.
+  // Deliberately not getDisplayName: this command exposes another member's identity in
+  // a public, non-ephemeral reply, so it never falls through to a server nickname the
+  // member may have set for a smaller audience.
   const name = member.realName ?? member.discordHandle ?? "회원";
   await interaction.reply(`**${name}** — MMR ${member.mmr}, 내전 ${gameCount}회`);
 }

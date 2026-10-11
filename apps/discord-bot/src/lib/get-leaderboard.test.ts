@@ -45,7 +45,7 @@ describe("getLeaderboard", () => {
     expect(result[1].name).toBe("B");
   });
 
-  it("falls back to discordHandle then kakaoNickname when realName is missing", async () => {
+  it("falls back to the discord handle when realName is missing", async () => {
     await prisma.member.create({ data: { discordUserId: "d-1", discordHandle: "handle_only", mmr: 1000 } });
 
     const result = await getLeaderboard(prisma, 10);
