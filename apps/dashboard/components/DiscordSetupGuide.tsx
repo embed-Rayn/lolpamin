@@ -7,7 +7,7 @@ import { useEffect } from "react";
 // 안에서 끝내야 한다 — 서버에 들어가지 않고 붙이는 것이 이 기능의 목적이기 때문이다.
 //
 // 포털 쪽 메뉴 이름은 영문 그대로 적는다. 화면을 보면서 따라가는 안내라, 번역해서
-// 적으면 찾을 수 없는 메뉴가 된다(KakaoImportGuide가 카톡 메뉴를 그대로 적은 것과 같다).
+// 적으면 찾을 수 없는 메뉴가 된다.
 
 const STEPS: Array<{ title: string; body: string }> = [
   {

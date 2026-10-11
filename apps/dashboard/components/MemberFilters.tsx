@@ -27,7 +27,7 @@ const SORT_OPTIONS: Array<{ value: string; label: string; sort: MemberSort; dir:
   { value: "realName:desc", label: "이름 가나다 역순", sort: "realName", dir: "desc" },
   { value: "tier:desc", label: "티어 높은 순", sort: "tier", dir: "desc" },
   { value: "tier:asc", label: "티어 낮은 순", sort: "tier", dir: "asc" },
-  { value: "kakaoNickname:asc", label: "카톡 닉네임순", sort: "kakaoNickname", dir: "asc" },
+  { value: "discordName:asc", label: "디코 닉네임순", sort: "discordName", dir: "asc" },
 ];
 
 function chipClass(selected: boolean): string {
@@ -120,7 +120,7 @@ export function MemberFilters({
       <input
         defaultValue={query}
         onChange={(e) => updateParams({ q: e.target.value })}
-        placeholder="실명 · 카톡 · 디코 검색"
+        placeholder="실명 · 디코 검색"
         className="w-full rounded-lg border border-ink/[.09] bg-inset px-2.5 py-1.5 text-[13px] text-fg outline-none focus:border-accent md:w-56"
       />
     </div>

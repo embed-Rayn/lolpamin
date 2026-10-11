@@ -5,9 +5,8 @@ import { MemberRealNameCell } from "@/components/MemberRealNameCell";
 import { MemberTierCell } from "@/components/MemberTierCell";
 import { MemberCard, PodiumFrame, RankBadge, podiumOf } from "@/components/MemberCard";
 
-// 순위, 실명, 디코, 티어, MMR, 판, 승, 패, 승률, 마지막 활동, 관리. 카톡 닉네임 컬럼은
-// 뺐다(디코 닉네임이 유일한 식별용 컬럼으로 남는다) — Riot ID도 이 표에서 뺐다, 편집은
-// /team-builder에 남아 있다.
+// 순위, 실명, 디코, 티어, MMR, 판, 승, 패, 승률, 마지막 활동, 관리. 디코 닉네임이
+// 유일한 식별용 컬럼이다 — Riot ID는 이 표에서 뺐고, 편집은 /team-builder에 남아 있다.
 const GRID = "grid-cols-[64px_0.6fr_1fr_112px_88px_46px_44px_44px_60px_120px_80px]";
 
 function winRateLabel(wins: number, played: number): string {
@@ -32,7 +31,7 @@ function RankCell({ rank }: { rank: number | null }) {
 }
 
 function displayLabel(m: MemberRow): string {
-  for (const candidate of [m.realName, m.kakaoNickname, m.discordName]) {
+  for (const candidate of [m.realName, m.discordName]) {
     if (candidate !== "-") return candidate;
   }
   return "이름 미확인";
@@ -87,7 +86,9 @@ export function MemberTable({
           <Link href={sortHref("realName")} className="text-center hover:text-fg-2">
             실명{sortMark("realName")}
           </Link>
-          <div>디코 닉네임</div>
+          <Link href={sortHref("discordName")} className="hover:text-fg-2">
+            디코 닉네임{sortMark("discordName")}
+          </Link>
           <Link href={sortHref("tier")} className="text-center hover:text-fg-2">
             티어{sortMark("tier")}
           </Link>
@@ -144,7 +145,6 @@ export function MemberTable({
                     label={displayLabel(m)}
                     mentionCount={m.mentionCount}
                     gameCount={m.gameCount}
-                    aliasCount={m.aliasCount}
                   />
                 </div>
               ) : (

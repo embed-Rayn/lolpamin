@@ -12,12 +12,12 @@ export default async function InactivePage() {
   const isAdmin = currentAdmin !== null;
 
   return (
-    <AppShell activeNav="inactive" pageTitle="미활동자 리포트" pageDesc="최근 1주간 카톡방 멘션 없는 회원">
+    <AppShell activeNav="inactive" pageTitle="미활동자 리포트" pageDesc="최근 1주간 음성 채널 활동이 없는 회원">
       <div className="flex flex-col gap-4 px-4 pb-8 pt-4 md:gap-5 md:px-7 md:pb-10 md:pt-6">
         <div className="flex flex-col gap-3 md:flex-row md:items-stretch">
           <div className="grid flex-1 grid-cols-3 divide-x divide-ink/[.07] rounded-xl border border-orange/25 bg-surface">
             <div className="flex flex-col justify-center gap-1 px-3 py-3 md:px-5 md:py-4">
-              <span className="text-[11px] font-medium text-faint md:text-[12px]">1주 이상 카톡방 멘션 없음</span>
+              <span className="text-[11px] font-medium text-faint md:text-[12px]">1주 이상 활동 없음</span>
               <span className="font-mono text-[22px] font-bold tracking-tight text-orange md:text-[30px]">
                 {data.totalInactive}
                 <span className="ml-1 text-[13px] font-medium text-faint md:text-[15px]">명</span>

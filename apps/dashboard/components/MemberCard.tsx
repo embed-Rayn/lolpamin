@@ -46,7 +46,7 @@ export function RankBadge({ rank, size = "md" }: { rank: 1 | 2 | 3; size?: "sm" 
 }
 
 function displayLabel(m: MemberRow): string {
-  for (const candidate of [m.realName, m.kakaoNickname, m.discordName]) {
+  for (const candidate of [m.realName, m.discordName]) {
     if (candidate !== "-") return candidate;
   }
   return "이름 미확인";
@@ -59,7 +59,7 @@ function winRateLabel(wins: number, played: number): string {
 
 export function MemberCard({ row }: { row: MemberRow }) {
   const podium = podiumOf(row.rank);
-  const nickname = [row.kakaoNickname, row.discordName].filter((v) => v !== "-").join(" · ");
+  const nickname = row.discordName;
   const card = (
     <div
       className={`flex items-center gap-3 px-4 py-3 ${podium ? podium.row : "border-b border-ink/[.04]"}`}

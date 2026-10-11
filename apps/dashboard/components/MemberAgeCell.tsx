@@ -59,7 +59,7 @@ export function MemberAgeCell({
     <button
       type="button"
       disabled={isPending}
-      title="클릭해서 출생연도 수정 (비우면 카톡 닉네임 값)"
+      title="클릭해서 출생연도 수정 (비우면 빈 칸)"
       onClick={() => {
         // MemberRealNameCell과 같은 이유로 편집을 열 때마다 현재 prop에서 다시 잡는다.
         setValue(stored);

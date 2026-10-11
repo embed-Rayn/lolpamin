@@ -73,7 +73,7 @@ export function ReplayImportForm({ isAdmin }: { isAdmin: boolean }) {
   const [savedCount, setSavedCount] = useState<number | null>(null);
   const [isDragging, setIsDragging] = useState(false);
   const inputRef = useRef<HTMLInputElement>(null);
-  // dragleave는 자식 요소로 들어갈 때도 올라온다 — KakaoImportForm과 같은 이유로 깊이를 센다.
+  // dragleave는 자식 요소로 들어갈 때도 올라온다 — 그래서 깊이를 센다.
   const dragDepth = useRef(0);
 
   const unresolved = useMemo(

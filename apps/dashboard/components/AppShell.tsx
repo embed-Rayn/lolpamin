@@ -1,7 +1,6 @@
 import Link from "next/link";
 import { prisma } from "@/lib/prisma";
 import { getInactiveMembers } from "@lolpamin/core";
-import { effectiveKakaoNickname } from "@/lib/queries/inactive";
 import { getCurrentAdmin } from "@/lib/auth/current-admin";
 import { getBranding } from "@/lib/queries/branding";
 import { BrandLogo } from "./BrandLogo";
@@ -22,7 +21,6 @@ export interface AppShellProps {
     | "match-history"
     | "player-stats"
     | "inactive"
-    | "kakao-import"
     | "link-accounts"
     | "member-admin"
     | "admins"
@@ -30,8 +28,8 @@ export interface AppShellProps {
     | "draw-plinko";
   pageTitle: string;
   pageDesc: string;
-  // 이 화면은 폭이 넓어야 쓸 수 있다(경기 입력, 리플레이, 팀짜기, 카톡 불러오기, 계정
-  // 연결, 회원 관리, 관리자, 뽑기 두 개). 폰에서는 children 대신 안내 카드를 보여주고, children은
+  // 이 화면은 폭이 넓어야 쓸 수 있다(경기 입력, 리플레이, 팀짜기, 라이엇 계정,
+  // 회원 관리, 관리자, 뽑기 두 개). 폰에서는 children 대신 안내 카드를 보여주고, children은
   // DOM에 남겨(hidden md:block) "데스크톱 사이트 보기"로는 계속 볼 수 있게 한다.
   desktopOnly?: boolean;
   children: React.ReactNode;
@@ -39,28 +37,14 @@ export interface AppShellProps {
 
 export async function AppShell({ activeNav, pageTitle, pageDesc, desktopOnly, children }: AppShellProps) {
   const [totalCount, allMembersForInactivity, currentAdmin, branding] = await Promise.all([
-    prisma.member.count({ where: { mergedIntoId: null } }),
+    prisma.member.count(),
     prisma.member.findMany({
-      where: { mergedIntoId: null },
-      // absorbed는 미활동 후보 판정용 — 흡수한 회원의 카톡 닉네임은 묘비에 남으므로
-      // 자기 행만 보면 연결을 끝낸 회원이 사이드바 배지에서 통째로 빠진다.
-      select: {
-        id: true,
-        kakaoUserId: true,
-        kakaoNickname: true,
-        lastActiveAt: true,
-        createdAt: true,
-        // 최신순 — effectiveKakaoNickname이 첫 번째를 현재 닉네임으로 집는다.
-        absorbed: { select: { kakaoNickname: true }, orderBy: { createdAt: "desc" } },
-      },
+      select: { id: true, lastActiveAt: true, createdAt: true },
     }),
     getCurrentAdmin(),
     getBranding(prisma),
   ]);
-  const inactiveNavCount = getInactiveMembers(
-    allMembersForInactivity.map((m) => ({ ...m, kakaoNickname: effectiveKakaoNickname(m) })),
-    new Date(),
-  ).length;
+  const inactiveNavCount = getInactiveMembers(allMembersForInactivity, new Date()).length;
 
   // Four groups after the reference design. Operator-only items are left out of
   // the arrays for a signed-out visitor (the pages themselves redirect to /login
@@ -105,8 +89,7 @@ export async function AppShell({ activeNav, pageTitle, pageDesc, desktopOnly, ch
       icon: "gear",
       items: [
         { key: "member-admin", href: "/member-admin", label: "회원 관리", icon: "file-text" },
-        { key: "kakao-import", href: "/kakao-import", label: "카톡 불러오기", icon: "message" },
-        { key: "link-accounts", href: "/link-accounts", label: "계정 연결", icon: "link" },
+        { key: "link-accounts", href: "/link-accounts", label: "라이엇 계정", icon: "link" },
         { key: "admins", href: "/admins", label: "관리자 · 설정", icon: "shield" },
       ],
     });

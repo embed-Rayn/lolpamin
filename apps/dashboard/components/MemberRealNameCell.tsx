@@ -64,7 +64,7 @@ export function MemberRealNameCell({
       type="button"
       onClick={() => {
         // 편집을 시작할 때마다 현재 prop에서 다시 값을 잡는다. 마운트 시점 값을 그대로
-        // 쓰면, 편집을 열어 두는 동안 다른 경로(다른 관리자, 카톡 재업로드, 정규화
+        // 쓰면, 편집을 열어 두는 동안 다른 경로(다른 관리자, 디스코드 임포트, 정규화
         // 스크립트)가 실명을 바꿔도 그 변화가 무시되고 stale 값이 blur로 저장돼 버린다.
         setValue(realName === "-" ? "" : realName);
         setIsEditing(true);
