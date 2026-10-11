@@ -25,21 +25,11 @@ export interface LinkedMemberOption {
 export async function getLinkedMembers(): Promise<LinkedMemberOption[]> {
   const members = await prisma.member.findMany({
     where: {
-      mergedIntoId: null,
       OR: [
-        {
-          discordUserId: { not: null },
-          // 카톡 닉네임은 흡수해도 생존자에게 복사하지 않고 묘비에 남는다(활동 기록을
-          // 옮기지 않으려고). 그러니 아직 붙어 있는 묘비가 닉네임을 들고 있으면 그 회원도
-          // 연결이 끝난 것으로 본다.
-          OR: [
-            { kakaoUserId: { not: null } },
-            { kakaoNickname: { not: null } },
-            { absorbed: { some: { kakaoNickname: { not: null } } } },
-          ],
-        },
-        // saveGameResult와 같은 완화다. 리플레이로 확인된 사람이 수동 입력 화면에서만
-        // 안 보이면 두 화면이 서로 다른 회원 목록을 말하게 된다.
+        // 회원은 길드 임포트로만 생기므로 보통 이쪽이다.
+        { discordUserId: { not: null } },
+        // saveGameResult와 같은 완화다. 리플레이가 "그 사람이 그 경기를 뛰었다"는 1차
+        // 증거라서, 라이엇 계정이 붙은 회원은 수동 입력 화면에도 보여야 한다.
         { riotAccounts: { some: {} } },
       ],
     },

@@ -63,9 +63,8 @@ function playerName(m: {
   realName: string | null;
   discordDisplayName: string | null;
   discordHandle: string | null;
-  kakaoNickname: string | null;
 }): string {
-  return m.realName ?? m.discordDisplayName ?? m.discordHandle ?? m.kakaoNickname ?? "이름 미확인";
+  return m.realName ?? m.discordDisplayName ?? m.discordHandle ?? "이름 미확인";
 }
 
 export async function getGameHistory(
@@ -106,7 +105,6 @@ export async function getGameHistory(
               realName: true,
               discordDisplayName: true,
               discordHandle: true,
-              kakaoNickname: true,
             },
           },
         },

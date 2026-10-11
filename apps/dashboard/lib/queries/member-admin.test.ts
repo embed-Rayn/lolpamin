@@ -35,7 +35,6 @@ describe("getMemberAdminRows", () => {
     await prisma.member.create({
       data: {
         realName: "가",
-        kakaoNickname: "가/94/닉#KR1",
         age: 95,
         peakTier: "DIAMOND_1",
         tier: "EMERALD_2",
@@ -64,30 +63,31 @@ describe("getMemberAdminRows", () => {
     });
   });
 
-  it("falls back to the nickname when the stored age is not a readable year", async () => {
-    await prisma.member.create({ data: { realName: "가", kakaoNickname: "가/94/닉#KR1", age: 150 } });
+  // 나이는 /member-admin 손 입력이 유일한 소스다. 읽을 수 없는 저장값은 비워 둔다 —
+  // 추측해서 채우면 관리자가 틀린 값을 고칠 생각을 안 한다.
+  it("leaves the birth year empty when the stored age is not a readable year", async () => {
+    await prisma.member.create({ data: { realName: "가", discordUserId: "d-x", age: 150 } });
 
     const [row] = await getMemberAdminRows(prisma, "realName", "asc", NOW);
 
-    expect(row.birthYear).toBe(1994);
+    expect(row.birthYear).toBeNull();
   });
 
-  it("falls back to the nickname's birth year and to createdAt", async () => {
+  it("falls back to createdAt when the member has never been active", async () => {
     await prisma.member.create({
-      data: { realName: "가", kakaoNickname: "가/01/닉#KR1", createdAt: new Date(2026, 8, 20, 9, 0, 0) },
+      data: { realName: "가", discordUserId: "d-x", createdAt: new Date(2026, 8, 20, 9, 0, 0) },
     });
 
     const [row] = await getMemberAdminRows(prisma, "realName", "asc", NOW);
 
     expect(row.age).toBeNull();
-    expect(row.birthYear).toBe(2001);
+    expect(row.birthYear).toBeNull();
     expect(row.lastActiveDate).toBe("2026-09-20");
     expect(row.daysSinceActive).toBe(3);
   });
 
-  it("leaves tombstones out and sums the survivor's moved accounts", async () => {
+  it("sums the masteries of every account on the member", async () => {
     const survivor = await prisma.member.create({ data: { realName: "생존", discordUserId: "d-1" } });
-    await prisma.member.create({ data: { kakaoNickname: "생존/94/닉#KR1", mergedIntoId: survivor.id } });
     const a1 = await prisma.riotAccount.create({
       data: { puuid: "p-1", memberId: survivor.id, gameName: "본", tagLine: "KR1", lastSeenAt: new Date() },
     });
@@ -106,7 +106,6 @@ describe("getMemberAdminRows", () => {
 
     expect(rows).toHaveLength(1);
     expect(rows[0].riotAccounts).toHaveLength(2);
-    expect(rows[0].birthYear).toBe(1994);
     expect(rows[0].masteries.map((e) => [e.championId, e.points])).toEqual([
       [10, 110],
       [20, 100],

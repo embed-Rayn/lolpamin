@@ -20,9 +20,13 @@ const { getMemberListData, parseMemberActivityFilter, parseMemberSort, parseSort
 
 beforeEach(async () => {
   await resetDatabase(prisma);
-  await prisma.member.create({ data: { realName: "나회원", kakaoNickname: "나회원/95/na#1", mmr: 1200 } });
-  await prisma.member.create({ data: { realName: "가회원", kakaoNickname: "가회원/95/ga#1", mmr: 1500 } });
-  await prisma.member.create({ data: { realName: null, kakaoNickname: null, discordUserId: "d-1", mmr: 1000 } });
+  await prisma.member.create({
+    data: { realName: "나회원", discordUserId: "d-na", discordDisplayName: "나회원/na#1", mmr: 1200 },
+  });
+  await prisma.member.create({
+    data: { realName: "가회원", discordUserId: "d-ga", discordDisplayName: "가회원/ga#1", mmr: 1500 },
+  });
+  await prisma.member.create({ data: { realName: null, discordUserId: "d-1", mmr: 1000 } });
 });
 
 afterAll(async () => {
@@ -61,13 +65,15 @@ describe("parseMemberSort / parseSortDirection", () => {
   it("defaults to mmr descending", () => {
     expect(parseMemberSort(undefined)).toBe("mmr");
     expect(parseMemberSort("nonsense")).toBe("mmr");
+    // 카톡 제거 이전 URL. 모르는 값이라 기본 정렬로 떨어져야지 500이 나면 안 된다.
+    expect(parseMemberSort("kakaoNickname")).toBe("mmr");
     expect(parseSortDirection(undefined)).toBe("desc");
     expect(parseSortDirection("nonsense")).toBe("desc");
   });
 
   it("accepts the supported values", () => {
     expect(parseMemberSort("realName")).toBe("realName");
-    expect(parseMemberSort("kakaoNickname")).toBe("kakaoNickname");
+    expect(parseMemberSort("discordName")).toBe("discordName");
     expect(parseSortDirection("asc")).toBe("asc");
   });
 });
@@ -99,51 +105,12 @@ describe("getMemberListData sorting", () => {
     expect(descending.rows.map((r) => r.realName)).toEqual(["나회원", "가회원", "-"]);
   });
 
-  it("sorts by kakao nickname", async () => {
-    const data = await getMemberListData("all", "", "kakaoNickname", "asc");
+  it("sorts by discord name", async () => {
+    const data = await getMemberListData("all", "", "discordName", "asc");
 
-    expect(data.rows.map((r) => r.kakaoNickname)).toEqual(["가회원/95/ga#1", "나회원/95/na#1", "-"]);
+    expect(data.rows.map((r) => r.discordName)).toEqual(["가회원/ga#1", "나회원/na#1", "d-1"]);
   });
 
-  // 삭제 확인창은 이 숫자를 그대로 보여준다. 묘비 몫을 빼먹으면 "0건"이라 안내하고
-  // 실제로는 묘비의 기록까지 지운다 — 관리자가 잘못된 정보로 승인하게 된다.
-  it("counts the activity of the tombstones it absorbed in the delete confirmation numbers", async () => {
-    await resetDatabase(prisma);
-    const survivor = await prisma.member.create({ data: { discordUserId: "d-1", kakaoNickname: "닉" } });
-    const tombstone = await prisma.member.create({
-      data: { kakaoNickname: "옛닉", mergedIntoId: survivor.id },
-    });
-    await prisma.mentionLog.createMany({
-      data: [
-        { memberId: tombstone.id, mentionedAt: new Date(2026, 7, 1), rawMessage: "@옛닉" },
-        { memberId: tombstone.id, mentionedAt: new Date(2026, 7, 2), rawMessage: "@옛닉" },
-      ],
-    });
-    const game = await prisma.gameResult.create({ data: { playedAt: new Date(2026, 7, 3), winner: "BLUE" } });
-    await prisma.gameParticipant.create({
-      data: { gameResultId: game.id, memberId: tombstone.id, team: "BLUE", mmrBefore: 1000, mmrAfter: 1016 },
-    });
-
-    const data = await getMemberListData("all", "", "mmr", "desc");
-
-    expect(data.rows).toHaveLength(1);
-    expect(data.rows[0].mentionCount).toBe(2);
-    expect(data.rows[0].gameCount).toBe(1);
-    expect(data.rows[0].aliasCount).toBe(1);
-  });
-
-  it("hides a member that was absorbed into another", async () => {
-    await resetDatabase(prisma);
-    const survivor = await prisma.member.create({ data: { realName: "유대혁", kakaoNickname: "유대혁/95/유대혁#KR1" } });
-    await prisma.member.create({
-      data: { realName: "유대혁", kakaoNickname: "옛닉", mergedIntoId: survivor.id },
-    });
-
-    const data = await getMemberListData("all", "", "mmr", "desc");
-
-    expect(data.rows).toHaveLength(1);
-    expect(data.rows[0].id).toBe(survivor.id);
-  });
 });
 
 describe("getMemberListData 디코 닉네임 표시", () => {
@@ -152,7 +119,6 @@ describe("getMemberListData 디코 닉네임 표시", () => {
     await prisma.member.create({
       data: {
         realName: "손민준",
-        kakaoNickname: "손민준/99/fukcin216",
         discordUserId: "d-linked",
         discordHandle: "minjun8983",
         discordDisplayName: "손민준/fukcin216#7980/정글제외 무관",
@@ -165,9 +131,9 @@ describe("getMemberListData 디코 닉네임 표시", () => {
     expect(data.rows[0].discordName).toBe("손민준/fukcin216#7980/정글제외 무관");
   });
 
-  // 임포트만 하고 아직 카톡에 못 붙인 계정은 실명도 카톡 닉네임도 비어 있다. 디코 칸까지
-  // 비우면 행 전체가 "-"라 누구인지 알 수 없고, 연결해 줄 수도 없다.
-  it("카톡과 연결되지 않은 디스코드 계정도 디코 칸에 서버 별명을 띄운다", async () => {
+  // 임포트만 되고 실명이 아직 없는 계정은 실명 칸이 비어 있다. 디코 칸까지 비우면 행
+  // 전체가 "-"라 누구인지 알 수 없다.
+  it("실명이 없는 회원도 디코 칸에 서버 별명을 띄운다", async () => {
     await resetDatabase(prisma);
     await prisma.member.create({
       data: { discordUserId: "d-alone", discordHandle: "baegseungho5754", discordDisplayName: "백승호/98/탑원딜할래여#kr2" },
@@ -177,7 +143,6 @@ describe("getMemberListData 디코 닉네임 표시", () => {
 
     expect(data.rows).toHaveLength(1);
     expect(data.rows[0].realName).toBe("-");
-    expect(data.rows[0].kakaoNickname).toBe("-");
     expect(data.rows[0].discordName).toBe("백승호/98/탑원딜할래여#kr2");
   });
 
@@ -194,27 +159,12 @@ describe("getMemberListData 디코 닉네임 표시", () => {
 
   it("디스코드 계정이 없는 회원만 디코 칸이 비어 있다", async () => {
     await resetDatabase(prisma);
-    await prisma.member.create({ data: { kakaoNickname: "백승호/98/탑원딜할래여#kr2" } });
+    // 길드 임포트 이전의 레거시 행. 새로 생기지는 않지만 과거 데이터에는 남아 있다.
+    await prisma.member.create({ data: { realName: "백승호" } });
 
     const data = await getMemberListData("all", "", "mmr", "desc");
 
     expect(data.rows[0].discordName).toBe("-");
-  });
-
-  it("흡수로 연결한 회원도 디코 칸이 채워진다 — 카톡 닉네임은 묘비에 있다", async () => {
-    await resetDatabase(prisma);
-    const survivor = await prisma.member.create({
-      data: { discordUserId: "d-surv", discordHandle: "daehyeok_", discordDisplayName: "유대혁/95/유대혁#KR1/sup" },
-    });
-    await prisma.member.create({
-      data: { kakaoNickname: "유대혁/95/유대혁#KR1", mergedIntoId: survivor.id },
-    });
-
-    const data = await getMemberListData("all", "", "mmr", "desc");
-
-    expect(data.rows).toHaveLength(1);
-    expect(data.rows[0].discordName).toBe("유대혁/95/유대혁#KR1/sup");
-    expect(data.rows[0].kakaoNickname).toBe("유대혁/95/유대혁#KR1");
   });
 
   it("미연결 디스코드 계정은 서버 별명으로도 핸들로도 검색된다", async () => {
@@ -231,66 +181,11 @@ describe("getMemberListData 디코 닉네임 표시", () => {
   });
 });
 
-// 라이엇 아이디를 바꾸면 카톡 닉네임이 따라 바뀌고, 임포트가 새 행을 만들어 같은 디코
-// 회원에게 흡수된다. 묘비가 둘 이상 쌓였을 때 어느 것이 현재 닉네임인지 정해야 한다.
-describe("닉네임을 바꾼 회원의 카톡 칸", () => {
-  it("가장 나중에 붙은 묘비의 닉네임을 띄운다", async () => {
-    await resetDatabase(prisma);
-    const survivor = await prisma.member.create({
-      data: { discordUserId: "d-1", discordHandle: "daehyeok_", realName: "유대혁" },
-    });
-    await prisma.member.create({
-      data: {
-        kakaoNickname: "유대혁/95/옛날아이디#KR1",
-        mergedIntoId: survivor.id,
-        createdAt: new Date("2026-08-01T00:00:00Z"),
-      },
-    });
-    await prisma.member.create({
-      data: {
-        kakaoNickname: "유대혁/95/새아이디#KR3",
-        mergedIntoId: survivor.id,
-        createdAt: new Date("2026-09-01T00:00:00Z"),
-      },
-    });
-
-    const data = await getMemberListData("all", "", "mmr", "desc");
-
-    expect(data.rows).toHaveLength(1);
-    expect(data.rows[0].kakaoNickname).toBe("유대혁/95/새아이디#KR3");
-  });
-
-  it("옛 닉네임으로도 여전히 검색된다 — 묘비가 과거 이름을 들고 있다", async () => {
-    await resetDatabase(prisma);
-    const survivor = await prisma.member.create({
-      data: { discordUserId: "d-1", discordHandle: "daehyeok_", realName: "유대혁" },
-    });
-    await prisma.member.create({
-      data: {
-        kakaoNickname: "유대혁/95/옛날아이디#KR1",
-        mergedIntoId: survivor.id,
-        createdAt: new Date("2026-08-01T00:00:00Z"),
-      },
-    });
-    await prisma.member.create({
-      data: {
-        kakaoNickname: "유대혁/95/새아이디#KR3",
-        mergedIntoId: survivor.id,
-        createdAt: new Date("2026-09-01T00:00:00Z"),
-      },
-    });
-
-    const found = await getMemberListData("all", "옛날아이디", "mmr", "desc");
-
-    expect(found.rows).toHaveLength(1);
-  });
-});
-
 describe("tier and riot id", () => {
   it("carries both onto the row", async () => {
     await resetDatabase(prisma);
     await prisma.member.create({
-      data: { realName: "유대혁", kakaoNickname: "유대혁/95/유대혁#KR1", tier: "EMERALD_2", riotId: "늑 구#1003" },
+      data: { realName: "유대혁", tier: "EMERALD_2", riotId: "늑 구#1003" },
     });
 
     const { rows } = await getMemberListData("all", "");
@@ -301,7 +196,7 @@ describe("tier and riot id", () => {
 
   it("defaults to unranked with no riot id", async () => {
     await resetDatabase(prisma);
-    await prisma.member.create({ data: { realName: "박시형", kakaoNickname: "박시형/97/시형#KR1" } });
+    await prisma.member.create({ data: { realName: "박시형" } });
 
     const { rows } = await getMemberListData("all", "");
 
@@ -311,9 +206,9 @@ describe("tier and riot id", () => {
 
   it("sorts by score, not by the order the enum happens to be declared in", async () => {
     await resetDatabase(prisma);
-    await prisma.member.create({ data: { realName: "골드", kakaoNickname: "골드/95/g#1", tier: "GOLD_3" } });
-    await prisma.member.create({ data: { realName: "마스터", kakaoNickname: "마스터/95/m#1", tier: "MASTER_400_600" } });
-    await prisma.member.create({ data: { realName: "언랭", kakaoNickname: "언랭/95/u#1" } });
+    await prisma.member.create({ data: { realName: "골드", tier: "GOLD_3" } });
+    await prisma.member.create({ data: { realName: "마스터", tier: "MASTER_400_600" } });
+    await prisma.member.create({ data: { realName: "언랭" } });
 
     const desc = await getMemberListData("all", "", "tier", "desc");
     expect(desc.rows.map((r) => r.realName)).toEqual(["마스터", "골드", "언랭"]);
@@ -329,8 +224,8 @@ describe("tier and riot id", () => {
 
 describe("getMemberListData 전적", () => {
   it("counts wins and losses per member", async () => {
-    const a = await prisma.member.create({ data: { realName: "전적가", kakaoNickname: "전적가", mmr: 1000 } });
-    const b = await prisma.member.create({ data: { realName: "전적나", kakaoNickname: "전적나", mmr: 1000 } });
+    const a = await prisma.member.create({ data: { realName: "전적가", mmr: 1000 } });
+    const b = await prisma.member.create({ data: { realName: "전적나", mmr: 1000 } });
     await playGame(a.id, b.id, "BLUE");
     await playGame(a.id, b.id, "BLUE");
     await playGame(a.id, b.id, "RED");
@@ -344,8 +239,8 @@ describe("getMemberListData 전적", () => {
   // 되돌린 경기는 MMR이 원복되므로 전적에서도 빠져야 한다. 참가 기록 자체는 남는다
   // (cancelGameResult 참고) — linked-members와 같은 규칙이다.
   it("leaves a cancelled game out of the record", async () => {
-    const a = await prisma.member.create({ data: { realName: "전적가", kakaoNickname: "전적가", mmr: 1000 } });
-    const b = await prisma.member.create({ data: { realName: "전적나", kakaoNickname: "전적나", mmr: 1000 } });
+    const a = await prisma.member.create({ data: { realName: "전적가", mmr: 1000 } });
+    const b = await prisma.member.create({ data: { realName: "전적나", mmr: 1000 } });
     await playGame(a.id, b.id, "BLUE");
     await playGame(a.id, b.id, "BLUE", true);
 
@@ -357,8 +252,8 @@ describe("getMemberListData 전적", () => {
   // 리셋은 전적을 0/0/0으로 되돌린다. 경기는 지우지 않으므로 세는 쪽이 기준선을 봐야
   // 한다 — mutations/reset-ratings.ts와 queries/counted-games.ts 참고.
   it("leaves a game entered before the last reset out of the record", async () => {
-    const a = await prisma.member.create({ data: { realName: "전적가", kakaoNickname: "전적가", mmr: 1000 } });
-    const b = await prisma.member.create({ data: { realName: "전적나", kakaoNickname: "전적나", mmr: 1000 } });
+    const a = await prisma.member.create({ data: { realName: "전적가", mmr: 1000 } });
+    const b = await prisma.member.create({ data: { realName: "전적나", mmr: 1000 } });
     await playGame(a.id, b.id, "BLUE");
 
     const { resetAllRatings } = await import("@/lib/mutations/reset-ratings");
@@ -372,21 +267,6 @@ describe("getMemberListData 전적", () => {
     expect(rowOf(data.rows, "전적가").gameCount).toBe(2);
   });
 
-  // 흡수한 회원의 경기 기록은 묘비 쪽에 남는다. 생존자 자기 행만 세면 연결을 끝낸
-  // 회원의 전적이 0판으로 보인다 — gameCount가 묘비를 합산하는 것과 같은 이유다.
-  it("adds the record kept on an absorbed tombstone", async () => {
-    const survivor = await prisma.member.create({ data: { realName: "생존", discordUserId: "d-s", mmr: 1000 } });
-    const opponent = await prisma.member.create({ data: { realName: "상대", kakaoNickname: "상대", mmr: 1000 } });
-    const tombstone = await prisma.member.create({
-      data: { kakaoNickname: "옛닉", mergedIntoId: survivor.id },
-    });
-    await playGame(tombstone.id, opponent.id, "BLUE");
-    await playGame(survivor.id, opponent.id, "RED");
-
-    const data = await getMemberListData("all", "", "mmr", "desc");
-
-    expect(rowOf(data.rows, "생존")).toMatchObject({ wins: 1, losses: 1, playedCount: 2 });
-  });
 
   it("reports a member who has never played as no games", async () => {
     const data = await getMemberListData("all", "", "mmr", "desc");
@@ -470,7 +350,7 @@ describe("getMemberListData activity filter", () => {
     await prisma.member.update({ where: { id: await idOf("가회원") }, data: { lastActiveAt: daysAgo(10) } });
     await prisma.member.update({ where: { id: await idOf("나회원") }, data: { lastActiveAt: daysAgo(2) } });
     await prisma.member.create({
-      data: { realName: "다회원", kakaoNickname: "다회원/95/da#1", lastActiveAt: null, createdAt: daysAgo(20) },
+      data: { realName: "다회원", lastActiveAt: null, createdAt: daysAgo(20) },
     });
 
     const active = await getMemberListData("all", "", "realName", "asc", "RIFT", "active");

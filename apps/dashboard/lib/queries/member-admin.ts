@@ -1,5 +1,5 @@
 import type { Lane, MemberTier, PrismaClient } from "@lolpamin/db";
-import { fullBirthYear, kakaoBirthYear, tierScore, topMasteries, type MasteryEntry } from "@lolpamin/core";
+import { fullBirthYear, tierScore, topMasteries, type MasteryEntry } from "@lolpamin/core";
 import { toLocalDate } from "@/lib/local-date";
 import type { MemberInfoRiotAccount } from "./member-info";
 
@@ -85,10 +85,7 @@ export async function getMemberAdminRows(
   now: Date = new Date(),
 ): Promise<MemberAdminRow[]> {
   const members = await prisma.member.findMany({
-    where: { mergedIntoId: null },
     include: {
-      // 최신순 — 흡수해도 카톡 닉네임은 묘비에 남으므로 출생연도를 거기서 읽는다.
-      absorbed: { select: { kakaoNickname: true }, orderBy: { createdAt: "desc" } },
       riotAccounts: {
         select: {
           id: true,
@@ -102,14 +99,14 @@ export async function getMemberAdminRows(
   });
 
   const rows: SortableRow[] = members.map((m) => {
-    const nickname = m.kakaoNickname ?? m.absorbed.find((a) => a.kakaoNickname !== null)?.kakaoNickname ?? null;
     const activeAt = m.lastActiveAt ?? m.createdAt;
     return {
       id: m.id,
       realName: m.realName ?? "-",
       age: m.age,
-      // 읽을 수 없는 저장값(옛 연결 때 들어간 150 같은 수)은 닉네임 값을 가리지 않는다.
-      birthYear: (m.age !== null ? fullBirthYear(m.age) : null) ?? (nickname ? kakaoBirthYear(nickname) : null),
+      // 손으로 적은 Member.age가 유일한 소스다 — 카톡 닉네임에서 읽던 폴백은 카톡과
+      // 함께 사라졌다. 읽을 수 없는 저장값(옛 연결 때 들어간 150 같은 수)은 null이 된다.
+      birthYear: m.age !== null ? fullBirthYear(m.age) : null,
       peakTier: m.peakTier,
       tier: m.tier,
       mainLane: m.mainLane,

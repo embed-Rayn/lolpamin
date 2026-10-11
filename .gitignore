@@ -23,3 +23,6 @@ sample/
 
 # Brainstorming visual companion mockups
 .superpowers/
+
+# Claude Code personal settings
+.claude/settings.local.json

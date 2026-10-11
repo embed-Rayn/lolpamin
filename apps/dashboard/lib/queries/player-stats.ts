@@ -30,8 +30,7 @@ export async function getPlayerStats(
 
   const [members, participations] = await Promise.all([
     prisma.member.findMany({
-      where: { mergedIntoId: null },
-      select: { id: true, realName: true, discordHandle: true, kakaoNickname: true },
+      select: { id: true, realName: true, discordDisplayName: true, discordHandle: true },
     }),
     prisma.gameParticipant.findMany({
       where: { replayPuuid: { not: null }, gameResult: { mode: "RIFT", ...gameFilter } },

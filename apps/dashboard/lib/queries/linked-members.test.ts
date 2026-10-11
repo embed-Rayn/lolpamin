@@ -1,8 +1,6 @@
 import { afterAll, beforeEach, describe, expect, it, vi } from "vitest";
 import { PrismaClient } from "@lolpamin/db";
 import { resetDatabase } from "@lolpamin/db/src/test-utils";
-import { absorbMember } from "@/lib/mutations/absorb-member";
-import { releaseMember } from "@/lib/mutations/release-member";
 
 const databaseUrlTest = process.env.DATABASE_URL_TEST;
 if (!databaseUrlTest) {
@@ -29,26 +27,33 @@ afterAll(async () => {
 });
 
 describe("getLinkedMembers", () => {
-  it("leaves a discord-only member out of the match pool", async () => {
-    await prisma.member.create({ data: { discordUserId: "d-1", discordHandle: "daehyeok_" } });
+  // 회원 = 디스코드 유저다. 디코가 있으면 그것만으로 내전에 나갈 자격이 된다.
+  it("puts a Discord member into the match pool", async () => {
+    const m = await prisma.member.create({ data: { discordUserId: "d-1", discordHandle: "daehyeok_" } });
+
+    expect((await getLinkedMembers()).map((x) => x.id)).toEqual([m.id]);
+  });
+
+  // saveGameResult와 같은 완화. 리플레이가 "그 사람이 그 경기를 뛰었다"는 1차 증거라,
+  // 디코가 없어도 라이엇 계정이 붙어 있으면 수동 입력 화면에 보여야 한다.
+  it("includes a legacy member who has a Riot account but no Discord", async () => {
+    const m = await prisma.member.create({ data: { realName: "유대혁" } });
+    await prisma.riotAccount.create({
+      data: { puuid: "p-legacy", memberId: m.id, gameName: "늑구", tagLine: "KR1", lastSeenAt: new Date() },
+    });
+
+    expect((await getLinkedMembers()).map((x) => x.id)).toEqual([m.id]);
+  });
+
+  it("leaves out a legacy member with neither Discord nor a Riot account", async () => {
+    await prisma.member.create({ data: { realName: "유대혁" } });
 
     expect(await getLinkedMembers()).toEqual([]);
   });
 
-  // 이 브랜치의 존재 이유: 흡수는 "연결 완료"여야 하고, 연결된 회원만 내전에 나갈 수 있다.
-  it("puts the survivor into the match pool right after an absorb", async () => {
-    const survivor = await prisma.member.create({ data: { discordUserId: "d-1", discordHandle: "daehyeok_" } });
-    const loser = await prisma.member.create({ data: { kakaoNickname: "유대혁/95/유대혁#KR1" } });
-
-    await absorbMember(prisma, loser.id, survivor.id);
-
-    const pool = await getLinkedMembers();
-    expect(pool.map((m) => m.id)).toEqual([survivor.id]);
-  });
-
   it("exposes a zero record for a member who has never played", async () => {
     await prisma.member.create({
-      data: { realName: "김도현", discordUserId: "d-1", discordHandle: "dohyun_kr", kakaoUserId: "k-1" },
+      data: { realName: "김도현", discordUserId: "d-1", discordHandle: "dohyun_kr" },
     });
 
     const [option] = await getLinkedMembers();
@@ -65,7 +70,6 @@ describe("getLinkedMembers", () => {
         discordUserId: "d-1",
         discordHandle: "dohyun_kr",
         discordDisplayName: "김도현/95/도현#KR1",
-        kakaoUserId: "k-1",
       },
     });
 
@@ -76,7 +80,7 @@ describe("getLinkedMembers", () => {
 
   it("falls back to the handle when a member has no server nickname", async () => {
     await prisma.member.create({
-      data: { realName: "김도현", discordUserId: "d-1", discordHandle: "dohyun_kr", kakaoUserId: "k-1" },
+      data: { realName: "김도현", discordUserId: "d-1", discordHandle: "dohyun_kr" },
     });
 
     const [option] = await getLinkedMembers();
@@ -86,10 +90,10 @@ describe("getLinkedMembers", () => {
 
   it("counts a win for the side that matches the game winner and a loss for the other", async () => {
     const blue = await prisma.member.create({
-      data: { realName: "승자", discordUserId: "d-1", discordHandle: "winner", kakaoUserId: "k-1" },
+      data: { realName: "승자", discordUserId: "d-1", discordHandle: "winner" },
     });
     const red = await prisma.member.create({
-      data: { realName: "패자", discordUserId: "d-2", discordHandle: "loser", kakaoUserId: "k-2" },
+      data: { realName: "패자", discordUserId: "d-2", discordHandle: "loser" },
     });
     const game = await prisma.gameResult.create({ data: { playedAt: new Date(), winner: "BLUE" } });
     await prisma.gameParticipant.createMany({
@@ -105,32 +109,16 @@ describe("getLinkedMembers", () => {
     expect(byName.get("패자")).toMatchObject({ wins: 0, losses: 1 });
   });
 
-  it("takes the survivor back out of the pool when the link is released", async () => {
-    const survivor = await prisma.member.create({ data: { discordUserId: "d-1", discordHandle: "daehyeok_" } });
-    const loser = await prisma.member.create({ data: { kakaoNickname: "유대혁/95/유대혁#KR1" } });
-    await absorbMember(prisma, loser.id, survivor.id);
-
-    await releaseMember(prisma, loser.id);
-
-    expect(await getLinkedMembers()).toEqual([]);
-    const survivorAfter = await prisma.member.findUniqueOrThrow({ where: { id: survivor.id } });
-    expect(survivorAfter.kakaoNickname).toBeNull();
-    const loserAfter = await prisma.member.findUniqueOrThrow({ where: { id: loser.id } });
-    expect(loserAfter.mergedIntoId).toBeNull();
-    expect(loserAfter.kakaoNickname).toBe("유대혁/95/유대혁#KR1");
-  });
-
   // 되돌린 경기는 없던 일이다. 빼지 않으면 참가 기록이 남아 있다는 이유로 승/패가
   // 그대로 보이고, MMR만 되돌아가 화면이 서로 어긋난다.
   it("leaves a cancelled game out of the win/loss record", async () => {
     const { cancelGameResult } = await import("@/lib/mutations/cancel-game-result");
     const { saveGameResult } = await import("@/lib/mutations/save-game-result");
-    // saveGameResult는 kakaoUserId가 아니라 kakaoNickname을 연결의 근거로 본다.
     const blue = await prisma.member.create({
-      data: { realName: "승자", discordUserId: "d-1", discordHandle: "winner", kakaoNickname: "승자/95/w#KR1" },
+      data: { realName: "승자", discordUserId: "d-1", discordHandle: "winner" },
     });
     const red = await prisma.member.create({
-      data: { realName: "패자", discordUserId: "d-2", discordHandle: "loser", kakaoNickname: "패자/95/l#KR1" },
+      data: { realName: "패자", discordUserId: "d-2", discordHandle: "loser" },
     });
     const game = await saveGameResult(prisma, {
       playedAt: new Date("2026-09-01T12:00:00Z"),
@@ -152,7 +140,6 @@ describe("getLinkedMembers", () => {
         realName: "유대혁",
         discordUserId: "d-tier",
         discordHandle: "daehyeok_",
-        kakaoNickname: "유대혁/95/유대혁#KR1",
         tier: "EMERALD_2",
         riotId: "늑 구#1003",
       },
@@ -171,7 +158,6 @@ describe("getLinkedMembers", () => {
         realName: "박시형",
         discordUserId: "d-plain",
         discordHandle: "sihyeong",
-        kakaoNickname: "박시형/97/시형#KR1",
       },
     });
 
@@ -185,7 +171,7 @@ describe("getLinkedMembers", () => {
   // 리셋은 전적을 0/0/0으로 되돌린다. 경기는 지우지 않으므로 세는 쪽이 기준선을 봐야 한다.
   it("drops a game played before the last reset out of the record", async () => {
     const blue = await prisma.member.create({
-      data: { realName: "승자", discordUserId: "d-1", discordHandle: "winner", kakaoUserId: "k-1" },
+      data: { realName: "승자", discordUserId: "d-1", discordHandle: "winner" },
     });
     const game = await prisma.gameResult.create({ data: { playedAt: new Date(), winner: "BLUE" } });
     await prisma.gameParticipant.create({
@@ -203,7 +189,7 @@ describe("getLinkedMembers", () => {
 
   it("counts a game entered after the reset", async () => {
     const blue = await prisma.member.create({
-      data: { realName: "승자", discordUserId: "d-1", discordHandle: "winner", kakaoUserId: "k-1" },
+      data: { realName: "승자", discordUserId: "d-1", discordHandle: "winner" },
     });
 
     const { resetAllRatings } = await import("@/lib/mutations/reset-ratings");
@@ -222,7 +208,7 @@ describe("getLinkedMembers", () => {
   // 입력한 판이 날짜 때문에 사라지지 않는다.
   it("counts a game entered after the reset even when its play date is backdated", async () => {
     const blue = await prisma.member.create({
-      data: { realName: "승자", discordUserId: "d-1", discordHandle: "winner", kakaoUserId: "k-1" },
+      data: { realName: "승자", discordUserId: "d-1", discordHandle: "winner" },
     });
 
     const { resetAllRatings } = await import("@/lib/mutations/reset-ratings");
@@ -264,13 +250,13 @@ describe("getLinkedMembers", () => {
   it("carries the aram rating and record alongside the rift ones", async () => {
     const blue = await prisma.member.create({
       data: {
-        realName: "승자", discordUserId: "d-1", discordHandle: "winner", kakaoUserId: "k-1",
+        realName: "승자", discordUserId: "d-1", discordHandle: "winner",
         mmr: 1000, aramMmr: 1200,
       },
     });
     const red = await prisma.member.create({
       data: {
-        realName: "패자", discordUserId: "d-2", discordHandle: "loser", kakaoUserId: "k-2",
+        realName: "패자", discordUserId: "d-2", discordHandle: "loser",
         mmr: 1000, aramMmr: 1100,
       },
     });

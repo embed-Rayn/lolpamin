@@ -4,7 +4,6 @@ import {
   displayedRating,
   fullBirthYear,
   isLane,
-  kakaoBirthYear,
   tierScore,
   topMasteries,
   type MasteryEntry,
@@ -17,8 +16,7 @@ export interface MemberInfoRiotAccount {
   tagLine: string;
 }
 
-type MemberWithAbsorbed = Member & {
-  absorbed: Array<{ id: string; kakaoNickname: string | null }>;
+type MemberWithAccounts = Member & {
   // getMemberInfoSummary는 싣지 않는다 — 집계에 필요 없다.
   riotAccounts?: Array<MemberInfoRiotAccount & { masteries?: MasteryEntry[] }>;
 };
@@ -95,10 +93,10 @@ export interface ModeRecord {
 export interface MemberInfoRow {
   id: string;
   realName: string;
-  kakaoNickname: string;
-  // Member.age(관리자가 고칠 수 있는 출생연도 두 자리)가 있으면 그것, 없으면 카톡 닉네임
-  // `이름/출생연도/RiotID`의 두 번째 조각. 출생연도는 매칭 키의 일부라 닉네임을 바꿔도
-  // 변하지 않으므로 저장값이 낡을 일이 없다. 화면은 두 자리로 줄여 보여준다.
+  // 디스코드 서버 별명. 핸들로는 사람을 알아볼 수 없어 별명을 먼저 본다.
+  discordName: string;
+  // 관리자가 /member-admin에서 손으로 적는 출생연도 두 자리. 카톡 닉네임에서 읽던
+  // 폴백은 카톡과 함께 사라졌다. 화면은 두 자리로 줄여 보여준다.
   birthYear: number | null;
   // 산정티어 — 팀빌더 점수의 근거.
   tier: MemberTier;
@@ -119,15 +117,10 @@ export interface MemberInfoRow {
 /** 모임이 닉네임에 적는 대로 두 자리("94", "01")로 보여준다. */
 export { birthYearLabel } from "@lolpamin/core";
 
-// 흡수해도 카톡 닉네임은 묘비에 남는다 — queries/members.ts의 displayKakaoNickname과
-// 같은 이유로 여기서도 묘비를 본다.
-function displayKakaoNickname(m: MemberWithAbsorbed): string {
-  return (
-    m.kakaoNickname ??
-    m.absorbed.find((a) => a.kakaoNickname !== null)?.kakaoNickname ??
-    m.kakaoUserId ??
-    "-"
-  );
+// 「디코 별명」 칸에 띄울 값. 회원은 길드 임포트로만 생기므로 discordUserId가 비는 것은
+// 과거 데이터뿐이고, 그 행은 "-"가 된다.
+function displayDiscordName(m: MemberWithAccounts): string {
+  return m.discordDisplayName ?? m.discordHandle ?? "-";
 }
 
 function toModeRecord(rating: number, wins: number, losses: number): ModeRecord {
@@ -157,10 +150,7 @@ function averageOf(values: number[]): number {
 
 /** 상단 카드용 집계. 검색어와 무관하게 전체 회원을 본다. */
 export async function getMemberInfoSummary(): Promise<MemberInfoSummary> {
-  const members = await prisma.member.findMany({
-    where: { mergedIntoId: null },
-    include: { absorbed: { select: { id: true, kakaoNickname: true } } },
-  });
+  const members = await prisma.member.findMany();
   const records = await tallyByMode(members);
 
   const played = (pick: (r: { rift: ModeRecord; aram: ModeRecord }) => ModeRecord, field: "mmr" | "aramMmr") =>
@@ -175,31 +165,25 @@ export async function getMemberInfoSummary(): Promise<MemberInfoSummary> {
 
 /**
  * 회원별 협곡·칼바람 판/승/패. queries/members.ts의 tallyRecords와 같은 규칙(되돌린
- * 경기·리셋 이전 경기 제외, 묘비 몫을 생존자로 합산)을 두 모드 모두에 대해 한 번에 낸다.
+ * 경기·리셋 이전 경기 제외)을 두 모드 모두에 대해 한 번에 낸다.
  */
 async function tallyByMode(
-  members: MemberWithAbsorbed[],
+  members: MemberWithAccounts[],
 ): Promise<Map<string, { rift: ModeRecord; aram: ModeRecord }>> {
-  const ownerOf = new Map<string, string>();
-  for (const m of members) {
-    ownerOf.set(m.id, m.id);
-    for (const tombstone of m.absorbed) ownerOf.set(tombstone.id, m.id);
-  }
-
   const tallies = new Map<string, { rift: { wins: number; losses: number }; aram: { wins: number; losses: number } }>(
     members.map((m) => [m.id, { rift: { wins: 0, losses: 0 }, aram: { wins: 0, losses: 0 } }]),
   );
   const ratingOf = new Map(members.map((m) => [m.id, { rift: m.mmr, aram: m.aramMmr }]));
-  if (ownerOf.size === 0) return new Map();
+  if (tallies.size === 0) return new Map();
 
   const countedGame = await getCountedGameFilter(prisma);
   const participations = await prisma.gameParticipant.findMany({
-    where: { memberId: { in: [...ownerOf.keys()] }, gameResult: countedGame },
+    where: { memberId: { in: [...tallies.keys()] }, gameResult: countedGame },
     select: { memberId: true, team: true, gameResult: { select: { winner: true, mode: true } } },
   });
 
   for (const p of participations) {
-    const tally = tallies.get(ownerOf.get(p.memberId)!);
+    const tally = tallies.get(p.memberId);
     if (!tally) continue;
     const bucket = p.gameResult.mode === "ARAM" ? tally.aram : tally.rift;
     if (p.team === p.gameResult.winner) bucket.wins += 1;
@@ -279,9 +263,7 @@ export async function getMemberInfoListData(
   subLanes: LaneFilter = [],
 ): Promise<MemberInfoRow[]> {
   const members = await prisma.member.findMany({
-    where: { mergedIntoId: null },
     include: {
-      absorbed: { select: { id: true, kakaoNickname: true }, orderBy: { createdAt: "desc" } },
       riotAccounts: {
         select: {
           id: true,
@@ -297,9 +279,9 @@ export async function getMemberInfoListData(
   const records = await tallyByMode(members);
 
   const trimmedQuery = query.trim().toLowerCase();
-  function matchesQuery(m: MemberWithAbsorbed, realName: string): boolean {
+  function matchesQuery(m: MemberWithAccounts, realName: string): boolean {
     if (!trimmedQuery) return true;
-    return [realName, m.kakaoNickname, ...m.absorbed.map((a) => a.kakaoNickname)].some(
+    return [realName, m.discordDisplayName, m.discordHandle].some(
       (v) => v !== null && v !== "-" && v.toLowerCase().includes(trimmedQuery),
     );
   }
@@ -313,7 +295,7 @@ export async function getMemberInfoListData(
   const rows: MemberInfoRow[] = members
     .map((m) => {
       const realName = m.realName ?? "-";
-      const kakaoNickname = displayKakaoNickname(m);
+      const discordName = displayDiscordName(m);
       const accounts = m.riotAccounts ?? [];
       const record = records.get(m.id) ?? {
         rift: toModeRecord(m.mmr, 0, 0),
@@ -325,11 +307,9 @@ export async function getMemberInfoListData(
         row: {
           id: m.id,
           realName,
-          kakaoNickname,
-          // 읽을 수 없는 저장값(옛 연결 때 들어간 150 같은 수)은 닉네임 값을 가리지 않는다.
-          birthYear:
-            (m.age !== null ? fullBirthYear(m.age) : null) ??
-            (kakaoNickname === "-" ? null : kakaoBirthYear(kakaoNickname)),
+          discordName,
+          // 읽을 수 없는 저장값(옛 연결 때 들어간 150 같은 수)은 null이 된다.
+          birthYear: m.age !== null ? fullBirthYear(m.age) : null,
           tier: m.tier,
           peakTier: m.peakTier,
           mainLane: m.mainLane,
