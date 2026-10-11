@@ -263,23 +263,6 @@ describe("getMemberInfoListData records", () => {
     expect(rows.find((r) => r.realName === "리셋")!.rift.games).toBe(1);
   });
 
-  // 병합 전에 쌓인 참가 기록은 묘비 쪽에 남아 있을 수 있다. 생존자 자기 행만 세면
-  // 연결을 끝낸 회원의 전적이 통째로 사라진다.
-  it("credits a tombstone's games to the survivor", async () => {
-    const survivor = await prisma.member.create({ data: { realName: "생존자", discordUserId: "d-1" } });
-    const tombstone = await prisma.member.create({
-      data: { kakaoNickname: "옛닉/94/old#KR1", mergedIntoId: survivor.id },
-    });
-    const other = await prisma.member.create({ data: { realName: "상대" } });
-    await playGame({ blue: [tombstone.id], red: [other.id], winner: "BLUE" });
-
-    const rows = await getMemberInfoListData("");
-
-    expect(rows.find((r) => r.realName === "생존자")!.rift).toMatchObject({ games: 1, wins: 1 });
-    // 묘비 자체는 목록에 나오지 않는다.
-    expect(rows.some((r) => r.kakaoNickname === "옛닉/94/old#KR1" && r.realName === "-")).toBe(false);
-  });
-
   it("lists each member's riot accounts, newest-seen first", async () => {
     const m = await prisma.member.create({ data: { realName: "가", discordUserId: "d-1" } });
     await prisma.riotAccount.create({
@@ -302,13 +285,12 @@ describe("getMemberInfoListData records", () => {
 
 describe("getMemberInfoListData search", () => {
   beforeEach(async () => {
-    const survivor = await prisma.member.create({
-      data: { realName: "박병준", kakaoNickname: "박병준/94/늑구#KR1" },
+    await prisma.member.create({
+      data: { realName: "박병준", discordUserId: "d-1", discordDisplayName: "늑구" },
     });
     await prisma.member.create({
-      data: { kakaoNickname: "박병준/94/옛닉#KR1", mergedIntoId: survivor.id },
+      data: { realName: "유승수", discordUserId: "d-2", discordDisplayName: "ModCow" },
     });
-    await prisma.member.create({ data: { realName: "유승수", kakaoNickname: "유승수/98/ModCow#KR98" } });
   });
 
   it("matches on the real name", async () => {
@@ -317,17 +299,10 @@ describe("getMemberInfoListData search", () => {
     expect(rows.map((r) => r.realName)).toEqual(["유승수"]);
   });
 
-  it("matches on the current kakao nickname, ignoring case", async () => {
+  it("matches on the discord display name, ignoring case", async () => {
     const rows = await getMemberInfoListData("modcow");
 
     expect(rows.map((r) => r.realName)).toEqual(["유승수"]);
-  });
-
-  // 닉네임을 바꾼 회원을 옛 이름으로 찾는 일이 잦다 — 카톡 대화에 남은 이름이 그것이다.
-  it("matches on a tombstone's nickname", async () => {
-    const rows = await getMemberInfoListData("옛닉");
-
-    expect(rows.map((r) => r.realName)).toEqual(["박병준"]);
   });
 
   it("returns everyone for an empty query", async () => {
@@ -341,7 +316,7 @@ describe("getMemberInfoListData sorting", () => {
   beforeEach(async () => {
     const ga = await prisma.member.create({ data: { realName: "가회원", tier: "GOLD_1" } });
     const na = await prisma.member.create({ data: { realName: "나회원", tier: "DIAMOND_4" } });
-    await prisma.member.create({ data: { kakaoNickname: null, discordUserId: "d-no-name" } });
+    await prisma.member.create({ data: { discordUserId: "d-no-name" } });
 
     // 가회원: 협곡 2판 1승, 나회원: 협곡 1판 1승(승률 100)
     await playGame({ blue: [ga.id], red: [na.id], winner: "BLUE" });
@@ -357,10 +332,9 @@ describe("getMemberInfoListData sorting", () => {
     expect(descending.map((r) => r.realName)).toEqual(["나회원", "가회원", "-"]);
   });
 
-  it("sorts by birth year — stored age first, else the kakao nickname — unknown last", async () => {
-    // 관리자가 /member-admin에서 고친 Member.age가 닉네임보다 앞선다.
-    await prisma.member.updateMany({ where: { realName: "가회원" }, data: { kakaoNickname: "가회원/98/가#KR1", age: 99 } });
-    await prisma.member.updateMany({ where: { realName: "나회원" }, data: { kakaoNickname: "나회원/1994/나#KR1" } });
+  it("sorts by birth year, keeping members without a stored age last", async () => {
+    await prisma.member.updateMany({ where: { realName: "가회원" }, data: { age: 99 } });
+    await prisma.member.updateMany({ where: { realName: "나회원" }, data: { age: 94 } });
 
     const ascending = await getMemberInfoListData("", "age", "asc");
     expect(ascending.map((r) => r.birthYear)).toEqual([1994, 1999, null]);
@@ -409,8 +383,7 @@ describe("getMemberInfoSummary", () => {
   it("counts every surviving member and averages ratings over members who played", async () => {
     const a = await prisma.member.create({ data: { realName: "가", mmr: 1200, aramMmr: 1500 } });
     const b = await prisma.member.create({ data: { realName: "나", mmr: 1000, aramMmr: 900 } });
-    const idle = await prisma.member.create({ data: { realName: "다", mmr: 1000, aramMmr: 1000 } });
-    await prisma.member.create({ data: { kakaoNickname: "묘비", mergedIntoId: idle.id } });
+    await prisma.member.create({ data: { realName: "다", mmr: 1000, aramMmr: 1000 } });
     await playGame({ blue: [a.id], red: [b.id], winner: "BLUE", mode: "RIFT" });
     await playGame({ blue: [a.id], red: [b.id], winner: "RED", mode: "ARAM" });
 
@@ -469,21 +442,22 @@ describe("getMemberInfoListData — admin fields", () => {
     expect(row.masteries).toEqual([]);
   });
 
-  it("prefers the stored age over the nickname's birth year", async () => {
-    await prisma.member.create({ data: { realName: "가", kakaoNickname: "가/94/닉#KR1", age: 96 } });
-    await prisma.member.create({ data: { realName: "나", kakaoNickname: "나/01/닉#KR1" } });
+  it("reads the birth year from the stored age, two digits or four", async () => {
+    await prisma.member.create({ data: { realName: "가", age: 96 } });
+    await prisma.member.create({ data: { realName: "나", age: 1 } });
 
     const rows = await getMemberInfoListData("", "realName", "asc");
 
     expect(rows.map((r) => r.birthYear)).toEqual([1996, 2001]);
   });
 
-  it("falls back to the nickname when the stored age is not a readable year", async () => {
-    await prisma.member.create({ data: { realName: "가", kakaoNickname: "가/94/닉#KR1", age: 150 } });
+  // 나이는 이제 Member.age 하나뿐이다. 폴백이 없으니 읽을 수 없는 값은 빈 칸이 된다.
+  it("shows no birth year when the stored age is not a readable year", async () => {
+    await prisma.member.create({ data: { realName: "가", age: 150 } });
 
     const [row] = await getMemberInfoListData("");
 
-    expect(row.birthYear).toBe(1994);
+    expect(row.birthYear).toBeNull();
   });
 
   it("sorts by peak tier score", async () => {

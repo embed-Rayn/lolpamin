@@ -107,8 +107,7 @@ export interface MemberInfoRow {
   subLane: Lane | null;
   rift: ModeRecord;
   aram: ModeRecord;
-  // 검증된 PUUID로 등록된 라이엇 계정. 묘비의 계정은 absorbMember가 생존자로 옮기므로
-  // 자기 것만 보면 된다. 최근 관측순.
+  // 검증된 PUUID로 등록된 라이엇 계정. 최근 관측순.
   riotAccounts: MemberInfoRiotAccount[];
   // 모든 라이엇 계정의 숙련도를 합산한 상위 3개. 계정이 없거나 아직 갱신 전이면 빈 배열.
   masteries: MasteryEntry[];

@@ -39,29 +39,20 @@ export async function saveGameResultTx(
   }
 
   const allIds = [...blueMemberIds, ...redMemberIds];
-  // 카톡 닉네임은 흡수해도 묘비에 남으므로(활동 기록을 옮기지 않으려고), 연결 여부를
-  // 보려면 묘비의 닉네임도 함께 읽어와야 한다.
   const members = await tx.member.findMany({
     where: { id: { in: allIds } },
-    include: { absorbed: { select: { kakaoNickname: true } }, riotAccounts: { select: { id: true } } },
+    include: { riotAccounts: { select: { id: true } } },
   });
 
   if (members.length !== allIds.length) {
     throw new Error("One or more participants do not exist");
   }
   for (const member of members) {
-    if (member.mergedIntoId !== null) {
-      throw new Error(`Participant ${member.id} was absorbed into another member and cannot play`);
-    }
-    // kakaoUserId는 이 시스템에서 채워지는 경로가 없다(카톡 봇 폐기). 연결은
-    // kakaoNickname으로 이뤄지므로 그것을 연결의 근거로 본다 — 자기 행이든, 흡수해 둔 묘비든.
-    const hasKakaoNickname =
-      member.kakaoNickname !== null || member.absorbed.some((a) => a.kakaoNickname !== null);
-    // 리플레이에서 확인된 계정이 붙어 있으면 반쪽 회원도 뛸 수 있다. RiotAccount는
-    // PUUID로만 만들어지므로 손으로 위조할 수 없고, "확실히 정착한 한 사람인가"라는
-    // 원래 규칙의 목적을 이미 충족한다.
+    // 경기를 뛸 자격. 디스코드가 있거나, 리플레이로 확인된 라이엇 계정이 붙어 있으면
+    // 된다 — 리플레이가 "그 사람이 그 경기를 뛰었다"는 1차 증거다. RiotAccount는
+    // PUUID로만 만들어지므로 손으로 위조할 수 없다.
     const hasRiotAccount = member.riotAccounts.length > 0;
-    if (!hasRiotAccount && (!member.discordUserId || !hasKakaoNickname)) {
+    if (!hasRiotAccount && !member.discordUserId) {
       throw new Error(`Participant ${member.id} must be fully linked to play in a match`);
     }
   }

@@ -59,7 +59,7 @@ describe("getDraftPool", () => {
 
   it("falls back to the hand-written riot id and no masteries for a member without an account", async () => {
     await prisma.member.create({
-      data: { discordUserId: "d-1", kakaoNickname: "가/94/닉", riotId: "손으로#적음" },
+      data: { discordUserId: "d-1", realName: "가", riotId: "손으로#적음" },
     });
 
     const [row] = await getDraftPool(prisma);

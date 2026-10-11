@@ -5,7 +5,6 @@ import { resetDatabase } from "@lolpamin/db/src/test-utils";
 import { saveGameResult } from "@/lib/mutations/save-game-result";
 import { cancelGameResult } from "@/lib/mutations/cancel-game-result";
 import { saveReplayImport } from "@/lib/mutations/save-replay-import";
-import { absorbMember } from "@/lib/mutations/absorb-member";
 import { replayInput } from "@/lib/replay-import/test-fixture";
 
 const databaseUrlTest = process.env.DATABASE_URL_TEST;
@@ -35,7 +34,7 @@ let seq = 0;
 async function createLinkedMember(realName: string, mmr: number) {
   seq += 1;
   return prisma.member.create({
-    data: { realName, discordUserId: `d-${seq}`, kakaoNickname: `k-${seq}`, mmr },
+    data: { realName, discordUserId: `d-${seq}`, mmr },
   });
 }
 
@@ -170,7 +169,6 @@ describe("getGameHistory", () => {
     const blue = await prisma.member.create({
       data: {
         discordUserId: `d-${seq}`,
-        kakaoNickname: `k-${seq}`,
         discordDisplayName: "유대혁/95/유대혁#KR1",
         mmr: 1000,
       },
@@ -330,14 +328,15 @@ describe("getGameHistory replay detail", () => {
     expect(byPuuid.get("p-out")!.champion).toBe("Yone");
   });
 
-  it("names the survivor on a replay the absorbed member played", async () => {
-    // The board follows GameParticipant.memberId, which absorbMember moves to the survivor.
+  it("keeps naming the member who played, even after the account changes hands", async () => {
+    // The board follows GameParticipant.memberId, never the RiotAccount's owner at read
+    // time — so re-assigning an account later must not rewrite who played a past game.
     const blue = await createLinkedMember("블루", 1000);
-    const kakaoOnly = await prisma.member.create({ data: { realName: "카톡쪽", kakaoNickname: "유대혁/95/유대혁#KR1" } });
-    const survivor = await prisma.member.create({ data: { realName: "생존자", discordUserId: "d-survivor" } });
+    const played = await prisma.member.create({ data: { realName: "뛴사람", discordUserId: "d-played" } });
+    const newOwner = await prisma.member.create({ data: { realName: "새주인", discordUserId: "d-new" } });
     const assignments = [
       { puuid: "p-blue", gameName: "name-p-blue", tagLine: "KR1", team: "BLUE" as const, memberId: blue.id },
-      { puuid: "p-half", gameName: "name-p-half", tagLine: "KR1", team: "RED" as const, memberId: kakaoOnly.id },
+      { puuid: "p-half", gameName: "name-p-half", tagLine: "KR1", team: "RED" as const, memberId: played.id },
     ];
     await saveReplayImport(prisma, {
       ...replayInput(assignments),
@@ -346,10 +345,10 @@ describe("getGameHistory replay detail", () => {
       assignments,
     });
 
-    await absorbMember(prisma, kakaoOnly.id, survivor.id);
+    await prisma.riotAccount.update({ where: { puuid: "p-half" }, data: { memberId: newOwner.id } });
 
     const [row] = (await getGameHistory()).rows;
     const half = row.detail!.players.find((p) => p.puuid === "p-half")!;
-    expect(half.member?.name).toBe("생존자");
+    expect(half.member?.name).toBe("뛴사람");
   });
 });

@@ -19,9 +19,9 @@ afterAll(async () => {
 });
 
 let seq = 0;
-async function member(realName: string, extra: { mergedIntoId?: string } = {}) {
+async function member(realName: string) {
   seq += 1;
-  return prisma.member.create({ data: { realName, discordUserId: `d-${seq}`, kakaoNickname: `k-${seq}`, ...extra } });
+  return prisma.member.create({ data: { realName, discordUserId: `d-${seq}` } });
 }
 
 interface Seat {
@@ -108,8 +108,7 @@ describe("getPlayerStats", () => {
   it("lists every active member by name, including those with no games", async () => {
     const b = await member("나나");
     const a = await member("가가");
-    const survivor = await member("다다");
-    await member("다다묘비", { mergedIntoId: survivor.id });
+    await member("다다");
     await game([{ memberId: b.id }]);
 
     const rows = await getPlayerStats(prisma, "season");

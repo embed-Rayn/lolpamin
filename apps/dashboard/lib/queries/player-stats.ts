@@ -18,8 +18,6 @@ export interface PlayerStatsMember {
 /**
  * Per-member rift stats built from replay rows only. A hand-entered game has no
  * position or KDA, so it is left out and the game count can be lower than /rift's.
- * Absorbed members need no handling: absorbMember moves GameParticipant.memberId
- * onto the survivor.
  */
 export async function getPlayerStats(
   prisma: PrismaClient,
