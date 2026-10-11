@@ -7,18 +7,15 @@ import { deleteMemberAction } from "@/app/rift/actions";
 export interface DeleteMemberButtonProps {
   memberId: string;
   label: string;
-  mentionCount: number;
   gameCount: number;
 }
 
 function confirmMessage({
   label,
-  mentionCount,
   gameCount,
 }: Omit<DeleteMemberButtonProps, "memberId">): string {
   const lines = [`'${label}' 회원을 삭제합니다.`];
   if (gameCount > 0) lines.push(`전적 ${gameCount}건이 함께 삭제되며, 그 경기의 참가자 목록에서 빠집니다.`);
-  if (mentionCount > 0) lines.push(`활동기록 ${mentionCount}건이 함께 삭제됩니다.`);
   lines.push("되돌릴 수 없습니다.");
   return lines.join("\n");
 }
@@ -26,7 +23,6 @@ function confirmMessage({
 export function DeleteMemberButton({
   memberId,
   label,
-  mentionCount,
   gameCount,
 }: DeleteMemberButtonProps) {
   const router = useRouter();
@@ -34,7 +30,7 @@ export function DeleteMemberButton({
   const [error, setError] = useState<string | null>(null);
 
   function handleClick() {
-    if (!window.confirm(confirmMessage({ label, mentionCount, gameCount }))) return;
+    if (!window.confirm(confirmMessage({ label, gameCount }))) return;
     setError(null);
     startTransition(async () => {
       try {

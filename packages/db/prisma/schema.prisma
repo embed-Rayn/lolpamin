@@ -74,6 +74,9 @@ enum GameMode {
   ARAM
 }
 
+// 회원 하나는 디스코드 유저 하나다. 행은 importDiscordMembers로만 생기므로
+// discordUserId가 비어 있는 행은 새로 생기지 않는다 — 컬럼이 nullable인 것은 과거
+// 데이터 때문이지 "디코 없는 회원"을 허용해서가 아니다.
 model Member {
   id                 String   @id @default(uuid())
   realName           String?
@@ -95,25 +98,14 @@ model Member {
   discordHandle      String?
   discordDisplayName String?
   discordJoinedAt    DateTime?
-  kakaoUserId        String?  @unique
-  kakaoNickname      String?
   mmr                Int      @default(1000)
   aramMmr            Int      @default(1000)
   lastActiveAt       DateTime?
   createdAt          DateTime @default(now())
   updatedAt          DateTime @updatedAt
 
-  // 흡수된 행(묘비)이 가리키는 생존자. null이면 활성 회원이다.
-  // 묘비는 자기 kakaoNickname을 과거 닉네임으로 보존해 임포트 매칭에 쓰인다.
-  mergedIntoId String?
-  mergedInto   Member?  @relation("MemberMerge", fields: [mergedIntoId], references: [id])
-  absorbed     Member[] @relation("MemberMerge")
-
-  mentionLogs  MentionLog[]
   participants GameParticipant[]
   riotAccounts RiotAccount[]
-
-  @@index([mergedIntoId])
 }
 
 model GameResult {
@@ -158,12 +150,7 @@ model GameParticipant {
   // 계정 주인을 바꿔도 과거 경기의 표시가 변하지 않아야 해서다. 손으로 입력한 경기는 null.
   replayPuuid  String?
 
-  // 흡수로 이 행을 넘겨받기 전의 원래 주인. releaseMember가 정확히 되돌리는 근거다.
-  // 값은 비어 있을 때만 채운다 — 이미 이관된 행이 다시 이관돼도 최초 주인이 남아야 한다.
-  absorbedFromId String?
-
   @@unique([gameResultId, memberId])
-  @@index([absorbedFromId])
 }
 
 // 리플레이에 기록된 한 선수의 스탯. 외부인도 행을 가지므로 회원 FK가 없다 — 회원·MMR은
@@ -209,14 +196,6 @@ model ReplayPlayerStat {
   inhibitorKills Int
 
   @@unique([gameResultId, puuid])
-}
-
-model MentionLog {
-  id          String   @id @default(uuid())
-  memberId    String
-  member      Member   @relation(fields: [memberId], references: [id])
-  mentionedAt DateTime
-  rawMessage  String?
 }
 
 // 한 사람의 음성 채널 체류 한 번. 회원 FK가 없다 — 길드 임포트 전에 음성에 들어온
@@ -336,17 +315,13 @@ model RiotAccount {
   firstSeenAt DateTime @default(now())
   lastSeenAt  DateTime
 
-  // GameParticipant.absorbedFromId와 같은 규칙. 흡수로 넘어오기 전의 원래 주인이다.
-  absorbedFromId String?
-
   masteries ChampionMastery[]
 
   @@index([memberId])
-  @@index([absorbedFromId])
 }
 
-// 계정 하나의 챔피언 숙련도. 회원별 합산은 읽을 때 한다(topMasteries) — 흡수·해제·계정
-// 재배정은 RiotAccount.memberId만 옮기므로 합산을 저장하지 않으면 그 경로들이 손댈 게 없다.
+// 계정 하나의 챔피언 숙련도. 회원별 합산은 읽을 때 한다(topMasteries) — 계정 재배정은
+// RiotAccount.memberId만 옮기므로 합산을 저장하지 않으면 그 경로가 손댈 게 없다.
 // 계정의 부속물이라 계정을 지우면 같이 지운다(Restrict가 필요한 "확정 상태"가 아니다).
 model ChampionMastery {
   riotAccountId String

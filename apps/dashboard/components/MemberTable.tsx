@@ -143,7 +143,6 @@ export function MemberTable({
                   <DeleteMemberButton
                     memberId={m.id}
                     label={displayLabel(m)}
-                    mentionCount={m.mentionCount}
                     gameCount={m.gameCount}
                   />
                 </div>

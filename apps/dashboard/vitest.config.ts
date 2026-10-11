@@ -6,7 +6,7 @@ const dashboardRoot = fileURLToPath(new URL("./", import.meta.url));
 
 export default defineConfig(({ mode }) => ({
   test: {
-    // Integration tests in lib/mutations/*.test.ts and lib/kakao-import/*.test.ts
+    // Integration tests in lib/mutations/*.test.ts and lib/queries/*.test.ts
     // share one real Postgres test database (DATABASE_URL_TEST) and each resets
     // it in beforeEach. Running test files in parallel races those resets
     // against each other's inserts, so file parallelism must stay off.

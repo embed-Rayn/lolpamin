@@ -4,7 +4,7 @@ import { displayedRating, INACTIVITY_THRESHOLD_DAYS, tierScore } from "@lolpamin
 import { getCountedGameFilter } from "./counted-games";
 import { ratingField } from "../rating-field";
 
-type ActivityCounts = { mentionLogs: number; participants: number };
+type ActivityCounts = { participants: number };
 type MemberWithCounts = Member & { _count: ActivityCounts };
 
 export interface MemberRecord {
@@ -103,7 +103,6 @@ export interface MemberRow {
   // /inactive 리포트에 오르는 회원인지. 활동/미활동 필터의 기준이다.
   isInactive: boolean;
   // 삭제 확인창에 보여줄 숫자. deleteMember가 실제로 함께 지우는 기록 수다.
-  mentionCount: number;
   gameCount: number;
 }
 
@@ -131,7 +130,6 @@ function isInactiveMember(m: MemberWithCounts, now: Date): boolean {
 
 function toRow(m: MemberWithCounts, now: Date, record: MemberRecord, mode: GameMode): MemberRow {
   const days = daysSince(m.lastActiveAt, now);
-  const mentionCount = m._count.mentionLogs;
   const gameCount = m._count.participants;
   const playedCount = record.wins + record.losses;
   return {
@@ -148,7 +146,6 @@ function toRow(m: MemberWithCounts, now: Date, record: MemberRecord, mode: GameM
     lastActiveLabel: days === null ? "기록 없음" : days === 0 ? "오늘" : `${days}일 전`,
     daysSinceActive: days,
     isInactive: isInactiveMember(m, now),
-    mentionCount,
     gameCount,
   };
 }
@@ -190,7 +187,7 @@ export async function getMemberListData(
   const now = new Date();
   const allMembers = await prisma.member.findMany({
     orderBy: orderByFor(sort, dir),
-    include: { _count: { select: { mentionLogs: true, participants: true } } },
+    include: { _count: { select: { participants: true } } },
   });
 
   const record = await tallyRecords(allMembers, mode);

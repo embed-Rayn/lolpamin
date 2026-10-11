@@ -4,7 +4,6 @@ async function main() {
   await prisma.replayPlayerStat.deleteMany();
   await prisma.gameParticipant.deleteMany();
   await prisma.gameResult.deleteMany();
-  await prisma.mentionLog.deleteMany();
   await prisma.member.deleteMany();
 
   const now = new Date();
@@ -12,11 +11,11 @@ async function main() {
 
   const fullMembers = await Promise.all(
     [
-      { realName: "김도현", riotId: "칼바람장인#KR1", discordUserId: "d-dohyun", discordHandle: "dohyun_kr", kakaoUserId: "k-dohyun", kakaoNickname: "도현", mmr: 1482, days: 0, tier: "MASTER_400_600" as const },
-      { realName: "박서준", riotId: "미드갱킹#KR1", discordUserId: "d-seojun", discordHandle: "seojun.p", kakaoUserId: "k-seojun", kakaoNickname: "서준찡", mmr: 1618, days: 1, tier: "DIAMOND_2" as const },
-      { realName: "정우성", riotId: "정글의왕#KR1", discordUserId: "d-woosung", discordHandle: "woosung", kakaoUserId: "k-woosung", kakaoNickname: "우성", mmr: 1701, days: 1, tier: "EMERALD_1" as const },
-      { realName: "신유진", riotId: "유진미드#KR1", discordUserId: "d-yujin", discordHandle: "yujin.s", kakaoUserId: "k-yujin", kakaoNickname: "유진", mmr: 1573, days: 17, tier: "GOLD_3" as const },
-      { realName: "배성민", riotId: "성민탑#KR1", discordUserId: "d-sungmin", discordHandle: "sungmin.b", kakaoUserId: "k-sungmin", kakaoNickname: "성민", mmr: 1489, days: 33, tier: "UNRANKED" as const },
+      { realName: "김도현", riotId: "칼바람장인#KR1", discordUserId: "d-dohyun", discordHandle: "dohyun_kr", discordDisplayName: "김도현", mmr: 1482, days: 0, tier: "MASTER_400_600" as const },
+      { realName: "박서준", riotId: "미드갱킹#KR1", discordUserId: "d-seojun", discordHandle: "seojun.p", discordDisplayName: "박서준", mmr: 1618, days: 1, tier: "DIAMOND_2" as const },
+      { realName: "정우성", riotId: "정글의왕#KR1", discordUserId: "d-woosung", discordHandle: "woosung", discordDisplayName: "정우성", mmr: 1701, days: 1, tier: "EMERALD_1" as const },
+      { realName: "신유진", riotId: "유진미드#KR1", discordUserId: "d-yujin", discordHandle: "yujin.s", discordDisplayName: "신유진", mmr: 1573, days: 17, tier: "GOLD_3" as const },
+      { realName: "배성민", riotId: "성민탑#KR1", discordUserId: "d-sungmin", discordHandle: "sungmin.b", discordDisplayName: "배성민", mmr: 1489, days: 33, tier: "UNRANKED" as const },
     ].map((m) =>
       prisma.member.create({
         data: {
@@ -24,8 +23,7 @@ async function main() {
           riotId: m.riotId,
           discordUserId: m.discordUserId,
           discordHandle: m.discordHandle,
-          kakaoUserId: m.kakaoUserId,
-          kakaoNickname: m.kakaoNickname,
+          discordDisplayName: m.discordDisplayName,
           mmr: m.mmr,
           tier: m.tier,
           lastActiveAt: daysAgo(m.days),
@@ -34,24 +32,12 @@ async function main() {
     )
   );
 
-  // Half members: Discord-only (no Kakao yet)
+  // Members the guild import found but nobody has filled in yet — no real name.
   await prisma.member.create({
     data: { discordUserId: "d-nightowl", discordHandle: "nightowl_92", discordJoinedAt: daysAgo(21) },
   });
   await prisma.member.create({
     data: { discordUserId: "d-ttoro", discordHandle: "ttoro.exe", discordJoinedAt: daysAgo(9) },
-  });
-
-  // Half members: Kakao-only (no Discord yet)
-  await prisma.member.create({
-    data: { kakaoUserId: "k-owl", kakaoNickname: "올빼미", lastActiveAt: daysAgo(2) },
-  });
-  await prisma.member.create({
-    data: { kakaoUserId: "k-ttoro2", kakaoNickname: "또로", lastActiveAt: daysAgo(0) },
-  });
-
-  await prisma.mentionLog.create({
-    data: { memberId: fullMembers[0].id, mentionedAt: daysAgo(0) },
   });
 
   const [blue1, blue2, red1, red2] = fullMembers;
@@ -67,7 +53,7 @@ async function main() {
     ],
   });
 
-  console.log(`Seeded ${fullMembers.length + 4} members.`);
+  console.log(`Seeded ${fullMembers.length + 2} members.`);
 }
 
 main()
