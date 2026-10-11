@@ -11,9 +11,12 @@ export function InactiveCard({ row }: { row: InactiveRow }) {
           {row.daysSinceActive}일
         </span>
       </div>
-      <div className="truncate text-[12.5px] text-muted">{row.kakaoNickname}</div>
+      <div className="truncate text-[12.5px] text-muted">{row.discordName}</div>
       <div className="mt-1 flex items-center justify-between text-[12px] text-faint">
         <span>마지막 활동 {row.lastActiveDate}</span>
+        <span>음성 1시간 {row.lastVoiceDate ?? "기록 없음"}</span>
+      </div>
+      <div className="mt-0.5 flex items-center justify-end text-[12px] text-faint">
         <span>
           <span className="font-mono font-bold text-fg-2">{row.mmr}</span> · 내전 {row.gameCount}회
         </span>
