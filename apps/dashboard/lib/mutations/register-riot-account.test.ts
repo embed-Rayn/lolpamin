@@ -21,7 +21,7 @@ afterAll(async () => {
 const ACCOUNT = { puuid: "puuid-1", gameName: "늑 구", tagLine: "KR1" };
 
 async function member(realName: string) {
-  return prisma.member.create({ data: { realName, kakaoNickname: `${realName}/95/x#1` } });
+  return prisma.member.create({ data: { realName } });
 }
 
 describe("registerRiotAccount", () => {
@@ -97,18 +97,6 @@ describe("registerRiotAccount", () => {
       registerRiotAccount(prisma, "00000000-0000-0000-0000-000000000000", ACCOUNT),
     ).rejects.toThrow(REGISTER_RIOT_ACCOUNT_ERRORS.memberMissing);
     expect(await prisma.riotAccount.count()).toBe(0);
-  });
-
-  it("clears absorbedFromId when the owner changes from null to a member", async () => {
-    const m = await member("가");
-    await prisma.riotAccount.create({
-      data: { ...ACCOUNT, memberId: null, absorbedFromId: "stale-tombstone", lastSeenAt: new Date() },
-    });
-
-    await registerRiotAccount(prisma, m.id, ACCOUNT);
-
-    const row = await prisma.riotAccount.findUniqueOrThrow({ where: { puuid: "puuid-1" } });
-    expect(row.absorbedFromId).toBeNull();
   });
 });
 

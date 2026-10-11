@@ -65,13 +65,12 @@ const MAX_CANDIDATES = 5;
 
 interface LabelSource {
   realName: string | null;
+  discordDisplayName: string | null;
   discordHandle: string | null;
-  kakaoNickname: string | null;
   age: number | null;
 }
 
-// 동명이인이 목록에서 구분되지 않으므로 출생연도를 붙인다. 카톡 match key가 이미
-// 실명/출생연도이므로 일관된다.
+// 동명이인이 목록에서 구분되지 않으므로 출생연도를 붙인다.
 function memberLabel(member: LabelSource): string {
   const name = getDisplayName(member);
   return member.age === null ? name : `${name} / ${member.age}`;
@@ -114,25 +113,18 @@ export async function prepareReplayImport(
   const [accounts, members, mmrConfig] = await Promise.all([
     prisma.riotAccount.findMany({
       where: { puuid: { in: meta.players.map((p) => p.puuid) } },
-      include: { member: { select: { id: true, mergedIntoId: true } } },
+      include: { member: { select: { id: true } } },
     }),
     prisma.member.findMany({
-      where: { mergedIntoId: null },
       select: {
         id: true,
         realName: true,
         age: true,
-        kakaoNickname: true,
         discordHandle: true,
         discordDisplayName: true,
         riotId: true,
         mmr: true,
         aramMmr: true,
-        // absorbMember는 카톡 닉네임을 생존자에게 복사하지 않고 묘비에 남긴다(그래야
-        // processKakaoExport가 묘비를 집어 멘션을 이어붙인다). 그래서 실제로 연결이 끝난
-        // 회원은 대부분 자기 행의 kakaoNickname이 비어 있고, 묘비까지 봐야 카톡 힌트가
-        // scoreRiotAccountMatch에 닿는다 — queries/members.ts의 displayKakaoNickname과 같은 규칙.
-        absorbed: { select: { kakaoNickname: true }, orderBy: { createdAt: "desc" } },
       },
       orderBy: [{ realName: "asc" }, { createdAt: "asc" }],
     }),
@@ -153,8 +145,7 @@ export async function prepareReplayImport(
       // "회원 아님"으로 확정해 둔 외부인. 다음 업로드에서 다시 묻지 않는다.
       return { ...baseSlot(player), status: "outsider" as SlotStatus, memberId: null, candidates: [] };
     }
-    // 묘비에 붙어 있으면 생존자로 올린다 — processKakaoExport와 같은 규칙이다.
-    const memberId = account.member.mergedIntoId ?? account.member.id;
+    const memberId = account.member.id;
     taken.add(memberId);
     return { ...baseSlot(player), status: "confirmed" as SlotStatus, memberId, candidates: [] };
   });
@@ -166,11 +157,9 @@ export async function prepareReplayImport(
       slot.puuid,
       members
         .map((m) => {
-          // 자기 행이 비어 있으면 가장 최근 묘비의 카톡 닉네임을 쓴다 — displayKakaoNickname과 같은 규칙.
-          const kakaoNickname = m.kakaoNickname ?? m.absorbed.find((a) => a.kakaoNickname !== null)?.kakaoNickname ?? null;
           const { score, reasons } = scoreRiotAccountMatch(
             { gameName: slot.gameName, tagLine: slot.tagLine, position: slot.position },
-            { ...m, kakaoNickname },
+            m,
           );
           return { memberId: m.id, label: memberLabel(m), score, reasons };
         })

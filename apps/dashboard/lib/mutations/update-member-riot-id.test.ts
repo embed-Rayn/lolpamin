@@ -20,7 +20,7 @@ afterAll(async () => {
 
 describe("updateMemberRiotId", () => {
   it("stores the trimmed value", async () => {
-    const member = await prisma.member.create({ data: { kakaoNickname: "유대혁/95/유대혁#KR1" } });
+    const member = await prisma.member.create({ data: { realName: "유대혁" } });
 
     await updateMemberRiotId(prisma, member.id, "  늑 구#1003  ");
 
@@ -30,7 +30,7 @@ describe("updateMemberRiotId", () => {
 
   it("keeps spaces and hangul inside the id", async () => {
     // 실제 값이 이렇게 생겼다. 형식 검증을 하지 않는 이유이기도 하다.
-    const member = await prisma.member.create({ data: { kakaoNickname: "주디/97/judy#KR1" } });
+    const member = await prisma.member.create({ data: { realName: "주디" } });
 
     await updateMemberRiotId(prisma, member.id, "주디#주토피아");
 
@@ -40,7 +40,7 @@ describe("updateMemberRiotId", () => {
 
   it("clears the value when given only whitespace", async () => {
     const member = await prisma.member.create({
-      data: { kakaoNickname: "유대혁/95/유대혁#KR1", riotId: "늑 구#1003" },
+      data: { realName: "유대혁", riotId: "늑 구#1003" },
     });
 
     await updateMemberRiotId(prisma, member.id, "   ");

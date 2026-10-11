@@ -105,9 +105,6 @@ export async function saveReplayImport(
             gameName: a.gameName,
             tagLine: a.tagLine,
             lastSeenAt: playedAt,
-            // 관리자가 주인을 바꿨다면 흡수 표식은 의미를 잃는다. 남겨 두면 나중에 해제할 때
-            // 이 계정이 엉뚱한 묘비로 돌아간다.
-            absorbedFromId: existing.memberId === a.memberId ? existing.absorbedFromId : null,
           },
         });
       }

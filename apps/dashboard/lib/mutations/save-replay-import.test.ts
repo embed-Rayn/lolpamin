@@ -24,7 +24,7 @@ afterAll(async () => {
 
 async function linkedMember(tag: string) {
   return prisma.member.create({
-    data: { discordUserId: `d-${tag}`, kakaoNickname: `k-${tag}`, mmr: 1000 },
+    data: { discordUserId: `d-${tag}`, mmr: 1000 },
   });
 }
 
@@ -142,7 +142,7 @@ describe("saveReplayImport", () => {
 
   it("does not pull lastActiveAt backwards for a backdated game", async () => {
     const blue = await prisma.member.create({
-      data: { discordUserId: "d-blue", kakaoNickname: "k-blue", lastActiveAt: new Date("2026-09-09T00:00:00Z") },
+      data: { discordUserId: "d-blue", lastActiveAt: new Date("2026-09-09T00:00:00Z") },
     });
     const red = await linkedMember("red");
 
@@ -207,11 +207,11 @@ describe("saveReplayImport", () => {
     await expect(saveReplayImport(prisma, input)).rejects.toThrow(SAVE_REPLAY_IMPORT_ERRORS.alreadyImported);
   });
 
-  it("lets a half-linked member through — the replay is the confirmation", async () => {
+  it("lets a member with no discord side through — the replay is the confirmation", async () => {
     // 계정을 먼저 등록하고 경기를 저장하므로, 배정된 회원은 그 순간 RiotAccount를 갖게 되어
     // saveGameResult의 완화 조건을 충족한다. 설계가 노린 동작이다.
     const blue = await linkedMember("blue");
-    const half = await prisma.member.create({ data: { kakaoNickname: "배성민/97/성민탑#KR1", mmr: 1000 } });
+    const half = await prisma.member.create({ data: { realName: "배성민", mmr: 1000 } });
 
     const assignments = [assignment("p-blue", "BLUE", blue.id), assignment("p-half", "RED", half.id)];
     const result = await saveReplayImport(prisma, {
@@ -245,65 +245,6 @@ describe("saveReplayImport", () => {
 
     expect(await prisma.riotAccount.count()).toBe(0);
     expect(await prisma.gameResult.count()).toBe(0);
-  });
-
-  it("rolls back a riot account that was already written when the game save fails", async () => {
-    // 존재 확인을 통과한 뒤에 실패하는 유일한 경로다. 유령 id 테스트는 쓰기 전에 막히므로
-    // 롤백을 증명하지 못한다 — 트랜잭션이 없어도 통과한다.
-    const blue = await linkedMember("blue");
-    const survivor = await linkedMember("survivor");
-    const tombstone = await prisma.member.create({
-      data: { kakaoNickname: "배성민/97/성민탑#KR1", mergedIntoId: survivor.id },
-    });
-
-    const assignments = [assignment("p-blue", "BLUE", blue.id), assignment("p-tomb", "RED", tombstone.id)];
-    await expect(
-      saveReplayImport(prisma, {
-        ...replayInput(assignments),
-        playedAt: new Date("2026-09-05T12:00:00Z"),
-        winner: "BLUE",
-        assignments,
-      }),
-    ).rejects.toThrow(/absorbed into another member/);
-
-    expect(await prisma.riotAccount.count()).toBe(0);
-    expect(await prisma.gameResult.count()).toBe(0);
-  });
-
-  it("clears the absorb marker only when the admin changed an account's owner", async () => {
-    const blue = await linkedMember("blue");
-    const red = await linkedMember("red");
-    const formerOwner = await prisma.member.create({ data: { kakaoNickname: "배성민/97/성민탑#KR1" } });
-    // 주인이 바뀌는 계정과 그대로인 계정을 한 번에 저장해 두 갈래를 같이 본다.
-    for (const [puuid, memberId] of [["p-blue", blue.id], ["p-red", blue.id]] as const) {
-      await prisma.riotAccount.create({
-        data: {
-          memberId,
-          absorbedFromId: formerOwner.id,
-          puuid,
-          gameName: "옛날닉",
-          tagLine: "KR9",
-          lastSeenAt: new Date("2026-01-01T00:00:00Z"),
-        },
-      });
-    }
-
-    // p-blue는 red에게 넘어가고(주인 변경), p-red는 blue 그대로다(주인 유지).
-    const assignments = [assignment("p-blue", "BLUE", red.id), assignment("p-red", "RED", blue.id)];
-    await saveReplayImport(prisma, {
-      ...replayInput(assignments),
-      playedAt: new Date("2026-09-05T12:00:00Z"),
-      winner: "BLUE",
-      assignments,
-    });
-
-    const reassigned = await prisma.riotAccount.findUniqueOrThrow({ where: { puuid: "p-blue" } });
-    expect(reassigned.memberId).toBe(red.id);
-    expect(reassigned.absorbedFromId).toBeNull();
-
-    const unchanged = await prisma.riotAccount.findUniqueOrThrow({ where: { puuid: "p-red" } });
-    expect(unchanged.memberId).toBe(blue.id);
-    expect(unchanged.absorbedFromId).toBe(formerOwner.id);
   });
 
   // 취소해도 GameResult.replayKey의 유니크 제약이 남아 있으면 같은 파일을 다시 올릴 수

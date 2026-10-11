@@ -25,7 +25,7 @@ function replayWith(first: { puuid?: string; gameName?: string; tagLine?: string
 
 describe("prepareReplayImport", () => {
   it("confirms a slot whose puuid is already a known riot account", async () => {
-    const member = await prisma.member.create({ data: { discordUserId: "d-1", kakaoNickname: "박병준/94/늑구#KR1" } });
+    const member = await prisma.member.create({ data: { discordUserId: "d-1", realName: "박병준" } });
     await prisma.riotAccount.create({
       data: { memberId: member.id, puuid: "puuid-0", gameName: "옛날닉", tagLine: "KR1", lastSeenAt: new Date() },
     });
@@ -35,20 +35,6 @@ describe("prepareReplayImport", () => {
     const slot = prepared.slots.find((s) => s.puuid === "puuid-0")!;
     expect(slot.status).toBe("confirmed");
     expect(slot.memberId).toBe(member.id);
-  });
-
-  it("resolves a confirmed account through a tombstone to the survivor", async () => {
-    const survivor = await prisma.member.create({ data: { discordUserId: "d-2" } });
-    const tombstone = await prisma.member.create({
-      data: { kakaoNickname: "박병준/94/늑 구#KR1", mergedIntoId: survivor.id },
-    });
-    await prisma.riotAccount.create({
-      data: { memberId: tombstone.id, puuid: "puuid-0", gameName: "늑구", tagLine: "KR1", lastSeenAt: new Date() },
-    });
-
-    const prepared = await prepareReplayImport(prisma, replayWith({}));
-
-    expect(prepared.slots.find((s) => s.puuid === "puuid-0")!.memberId).toBe(survivor.id);
   });
 
   it("marks a slot as an outsider when the account was confirmed as a non-member", async () => {
@@ -63,9 +49,9 @@ describe("prepareReplayImport", () => {
     expect(slot.memberId).toBeNull();
   });
 
-  it("auto-assigns a slot whose riot id matches a kakao nickname exactly", async () => {
+  it("auto-assigns a slot whose riot id matches the hand-written one exactly", async () => {
     const member = await prisma.member.create({
-      data: { discordUserId: "d-3", kakaoNickname: "이도현/98/챌린저가고싶나#JBD", realName: "이도현" },
+      data: { discordUserId: "d-3", riotId: "챌린저가고싶나#JBD", realName: "이도현" },
     });
 
     const prepared = await prepareReplayImport(prisma, replayWith({ gameName: "챌린저가고싶나", tagLine: "JBD" }));
@@ -75,28 +61,10 @@ describe("prepareReplayImport", () => {
     expect(slot.memberId).toBe(member.id);
   });
 
-  it("scores a fully-linked survivor's kakao hint through its tombstone", async () => {
-    // 모든 기존 픽스처는 discordUserId와 kakaoNickname을 한 행에 함께 둔다 — 실제 연결
-    // 흐름(absorbMember)이 만들어내는 모양이 아니다. absorbMember는 카톡 닉네임을 생존자에게
-    // 복사하지 않고 묘비에 남기므로, 실제로 연결이 끝난 회원은 자기 행의 kakaoNickname이
-    // null이다. 이 테스트가 그 모양을 재현한다 — 열 번의 리뷰를 통과한 구멍이 여기서 났다.
-    const survivor = await prisma.member.create({ data: { discordUserId: "d-survivor" } });
-    await prisma.member.create({
-      data: { kakaoNickname: "이도현/98/챌린저가고싶나#JBD", mergedIntoId: survivor.id },
-    });
-
-    const prepared = await prepareReplayImport(prisma, replayWith({ gameName: "챌린저가고싶나", tagLine: "JBD" }));
-
-    const slot = prepared.slots.find((s) => s.puuid === "puuid-0")!;
-    expect(slot.status).toBe("auto");
-    expect(slot.memberId).toBe(survivor.id);
-  });
-
   it("offers ranked candidates with their reasons when nothing is certain", async () => {
     const member = await prisma.member.create({
       data: {
         discordUserId: "d-4",
-        kakaoNickname: "김우성/96/정글의왕#KR1",
         discordDisplayName: "김우성/정글의왕#KR1/정글",
         realName: "김우성",
       },
@@ -116,7 +84,7 @@ describe("prepareReplayImport", () => {
   it("never offers a member who is already assigned to another slot", async () => {
     // 상호 배타. 같은 사람이 두 슬롯에 앉으면 저장이 @@unique([gameResultId, memberId])에 막힌다.
     const member = await prisma.member.create({
-      data: { discordUserId: "d-5", kakaoNickname: "김우성/96/우성정글#KR1", realName: "김우성" },
+      data: { discordUserId: "d-5", realName: "김우성" },
     });
     await prisma.riotAccount.create({
       data: { memberId: member.id, puuid: "puuid-9", gameName: "우성정글", tagLine: "KR1", lastSeenAt: new Date() },
@@ -149,7 +117,7 @@ describe("prepareReplayImport", () => {
       data: {
         discordUserId: "d-m",
         realName: "김우성",
-        kakaoNickname: "김우성/96/우성정글#KR1",
+        discordDisplayName: "김우성/우성정글#KR1",
         riotId: "탑솔러#KR2",
       },
     });
@@ -185,13 +153,12 @@ describe("prepareReplayImport", () => {
       data: {
         discordUserId: "d-m2",
         realName: "김우성",
-        kakaoNickname: "김우성/96/우성정글#KR1",
         discordDisplayName: "김우성/우성정글#KR1/정글",
         riotId: "우성탑#KR2",
       },
     });
     const runnerUp = await prisma.member.create({
-      data: { discordUserId: "d-n", realName: "박병준", kakaoNickname: "박병준/94/우성탑#KR2" },
+      data: { discordUserId: "d-n", realName: "박병준", riotId: "우성탑#KR2" },
     });
 
     const prepared = await prepareReplayImport(
@@ -215,8 +182,8 @@ describe("prepareReplayImport", () => {
   });
 
   it("labels members with their birth year so 동명이인 can be told apart", async () => {
-    await prisma.member.create({ data: { realName: "김민준", age: 95, kakaoNickname: "김민준/95/민준탑#KR1" } });
-    await prisma.member.create({ data: { realName: "김민준", age: 1, kakaoNickname: "김민준/01/정민이#KR12" } });
+    await prisma.member.create({ data: { realName: "김민준", age: 95 } });
+    await prisma.member.create({ data: { realName: "김민준", age: 1 } });
 
     const prepared = await prepareReplayImport(prisma, replayWith({}));
 

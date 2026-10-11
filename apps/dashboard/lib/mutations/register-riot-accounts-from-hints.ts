@@ -1,5 +1,5 @@
 import type { PrismaClient } from "@lolpamin/db";
-import { discordRiotHint, kakaoRiotHint, parseRiotId, type ParsedRiotId } from "@lolpamin/core";
+import { discordRiotHint, parseRiotId, type ParsedRiotId } from "@lolpamin/core";
 import type { LookupResult, LookupRiotAccount } from "@/lib/riot-api/account";
 import { isOwnedByOtherError, registerRiotAccount } from "./register-riot-account";
 
@@ -19,17 +19,13 @@ const RATE_LIMIT_BACKOFF_MS = 2000;
 const memberSelect = {
   id: true,
   discordDisplayName: true,
-  kakaoNickname: true,
   riotId: true,
-  absorbed: { select: { kakaoNickname: true }, orderBy: { createdAt: "desc" } },
   riotAccounts: { select: { gameName: true, tagLine: true } },
 } as const;
 
 type HintSource = {
   discordDisplayName: string | null;
-  kakaoNickname: string | null;
   riotId: string | null;
-  absorbed: Array<{ kakaoNickname: string | null }>;
   riotAccounts: Array<{ gameName: string; tagLine: string }>;
 };
 
@@ -39,18 +35,16 @@ function hintKey(id: { gameName: string; tagLine: string }): string {
 }
 
 /**
- * 한 회원의 닉네임들에 적힌 Riot ID 전부. 디코 별명, 카톡 닉네임(묘비들 포함), 손으로 적은
- * riotId를 모두 읽는다 — 부계정을 여러 곳에 나눠 적어 두는 사람이 있어서, 예전처럼 첫
- * 힌트 하나만 보면 나머지 계정을 영영 못 찾는다.
+ * 한 회원의 닉네임에 적힌 Riot ID 전부. 디코 서버 별명과 손으로 적은 riotId를 모두 읽는다
+ * — 부계정을 두 곳에 나눠 적어 두는 사람이 있어서, 예전처럼 첫 힌트 하나만 보면 나머지
+ * 계정을 영영 못 찾는다.
  *
  * 이미 등록된 계정과 같은 ID는 빼고 돌려준다. 같은 답을 받으려고 호출 한도를 쓸 이유가
  * 없고, 그래서 배치를 다시 돌려도 새 ID만 조회한다.
  */
 function pendingHints(m: HintSource): ParsedRiotId[] {
-  const kakaoNicknames = [m.kakaoNickname, ...m.absorbed.map((a) => a.kakaoNickname)];
   const texts = [
     m.discordDisplayName ? discordRiotHint(m.discordDisplayName).riotId : null,
-    ...kakaoNicknames.map((n) => (n ? kakaoRiotHint(n) : null)),
     m.riotId,
   ];
 
@@ -69,13 +63,13 @@ function pendingHints(m: HintSource): ParsedRiotId[] {
 
 /** 확인창의 "N명" — 배치가 실제로 조회할 회원 수와 같은 조건이다. */
 export async function countRiotLookupTargets(prisma: PrismaClient): Promise<number> {
-  const members = await prisma.member.findMany({ where: { mergedIntoId: null }, select: memberSelect });
+  const members = await prisma.member.findMany({ select: memberSelect });
   return members.filter((m) => pendingHints(m).length > 0).length;
 }
 
 /**
  * 활성 회원의 닉네임에 적힌 Riot ID를 전부 조회해 계정을 붙인다. 한 사람이 본계정·부계정을
- * 디코 별명과 카톡 닉네임에 따로 적어 두는 일이 흔해서, 회원당 하나가 아니라 찾은 ID 수만큼
+ * 디코 별명과 riotId 칸에 따로 적어 두는 일이 흔해서, 회원당 하나가 아니라 찾은 ID 수만큼
  * 계정이 붙는다.
  *
  * 순차 호출이다. 개발 키 한도(20/s, 100/2분)를 병렬로 쏘면 순간에 넘긴다. 한도에 걸리면
@@ -93,7 +87,6 @@ export async function registerRiotAccountsFromHints(
   const result: HintRegistrationResult = { registered: 0, notFound: 0, conflicts: 0, skipped: 0, unauthorized: false };
 
   const members = await prisma.member.findMany({
-    where: { mergedIntoId: null },
     select: memberSelect,
     orderBy: { createdAt: "asc" },
   });

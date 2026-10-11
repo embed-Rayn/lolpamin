@@ -20,7 +20,7 @@ afterAll(async () => {
 
 describe("updateMemberRealName", () => {
   it("stores the trimmed name", async () => {
-    const member = await prisma.member.create({ data: { kakaoNickname: "유승수/98/ModCow#KR98" } });
+    const member = await prisma.member.create({ data: { realName: "유승수" } });
 
     await updateMemberRealName(prisma, member.id, "  유승수  ");
 
@@ -29,9 +29,7 @@ describe("updateMemberRealName", () => {
   });
 
   it("stores null for an empty name", async () => {
-    const member = await prisma.member.create({
-      data: { kakaoNickname: "유승수/98/ModCow#KR98", realName: "유승수" },
-    });
+    const member = await prisma.member.create({ data: { realName: "유승수" } });
 
     await updateMemberRealName(prisma, member.id, "   ");
 
@@ -41,7 +39,7 @@ describe("updateMemberRealName", () => {
 
   it("touches nothing but realName", async () => {
     const member = await prisma.member.create({
-      data: { kakaoNickname: "유승수/98/ModCow#KR98", mmr: 1400, discordUserId: "d-1" },
+      data: { realName: "유승수", mmr: 1400, discordUserId: "d-1", note: "휴학 중" },
     });
 
     await updateMemberRealName(prisma, member.id, "유승수");
@@ -49,7 +47,7 @@ describe("updateMemberRealName", () => {
     const updated = await prisma.member.findUniqueOrThrow({ where: { id: member.id } });
     expect(updated.mmr).toBe(1400);
     expect(updated.discordUserId).toBe("d-1");
-    expect(updated.kakaoNickname).toBe("유승수/98/ModCow#KR98");
+    expect(updated.note).toBe("휴학 중");
   });
 
   it("throws for a member that does not exist", async () => {

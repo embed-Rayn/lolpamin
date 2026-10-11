@@ -20,12 +20,12 @@ afterAll(async () => {
 
 describe("updateMemberTier", () => {
   it("starts every member at unranked", async () => {
-    const member = await prisma.member.create({ data: { kakaoNickname: "유대혁/95/유대혁#KR1" } });
+    const member = await prisma.member.create({ data: { realName: "유대혁" } });
     expect(member.tier).toBe("UNRANKED");
   });
 
   it("stores the chosen tier", async () => {
-    const member = await prisma.member.create({ data: { kakaoNickname: "유대혁/95/유대혁#KR1" } });
+    const member = await prisma.member.create({ data: { realName: "유대혁" } });
 
     await updateMemberTier(prisma, member.id, "EMERALD_2");
 
@@ -35,7 +35,7 @@ describe("updateMemberTier", () => {
 
   it("can be moved back down to unranked", async () => {
     const member = await prisma.member.create({
-      data: { kakaoNickname: "유대혁/95/유대혁#KR1", tier: "DIAMOND_1" },
+      data: { realName: "유대혁", tier: "DIAMOND_1" },
     });
 
     await updateMemberTier(prisma, member.id, "UNRANKED");

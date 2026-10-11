@@ -34,55 +34,48 @@ const found = (puuid: string, gameName: string, tagLine: string): LookupResult =
 });
 
 describe("registerRiotAccountsFromHints", () => {
-  it("reads the discord hint, the kakao hint and Member.riotId", async () => {
+  it("reads the discord hint and Member.riotId", async () => {
     const byDiscord = await prisma.member.create({
       data: { realName: "가", discordUserId: "d-1", discordDisplayName: "가/디코닉#D1/탑" },
-    });
-    const byKakao = await prisma.member.create({
-      data: { realName: "나", discordUserId: "d-2", discordDisplayName: "나", kakaoNickname: "나/95/카톡닉2#K2" },
     });
     const byRiotId = await prisma.member.create({
       data: { realName: "다", discordUserId: "d-3", riotId: "손닉3#R3" },
     });
     const lookup = lookupFrom({
       "디코닉#D1": found("p-1", "디코닉", "D1"),
-      "카톡닉2#K2": found("p-2", "카톡닉2", "K2"),
       "손닉3#R3": found("p-3", "손닉3", "R3"),
     });
 
     const result = await registerRiotAccountsFromHints(prisma, lookup, noSleep);
 
-    expect(result).toEqual({ registered: 3, notFound: 0, conflicts: 0, skipped: 0, unauthorized: false });
-    expect(lookup).toHaveBeenCalledTimes(3);
+    expect(result).toEqual({ registered: 2, notFound: 0, conflicts: 0, skipped: 0, unauthorized: false });
+    expect(lookup).toHaveBeenCalledTimes(2);
     const rows = await prisma.riotAccount.findMany({ orderBy: { puuid: "asc" } });
     expect(rows.map((r) => [r.puuid, r.memberId])).toEqual([
       ["p-1", byDiscord.id],
-      ["p-2", byKakao.id],
       ["p-3", byRiotId.id],
     ]);
   });
 
-  it("registers every distinct riot id one member wrote across their nicknames", async () => {
+  it("registers every distinct riot id one member wrote across their two hint sources", async () => {
     const member = await prisma.member.create({
       data: {
         realName: "가",
         discordUserId: "d-1",
         discordDisplayName: "가/본계정#KR1/탑",
-        kakaoNickname: "가/95/부계정#KR2",
-        riotId: "세번째#KR3",
+        riotId: "부계정#KR2",
       },
     });
     const lookup = lookupFrom({
       "본계정#KR1": found("p-1", "본계정", "KR1"),
       "부계정#KR2": found("p-2", "부계정", "KR2"),
-      "세번째#KR3": found("p-3", "세번째", "KR3"),
     });
 
     const result = await registerRiotAccountsFromHints(prisma, lookup, noSleep);
 
-    expect(result).toEqual({ registered: 3, notFound: 0, conflicts: 0, skipped: 0, unauthorized: false });
+    expect(result).toEqual({ registered: 2, notFound: 0, conflicts: 0, skipped: 0, unauthorized: false });
     const rows = await prisma.riotAccount.findMany({ where: { memberId: member.id }, orderBy: { puuid: "asc" } });
-    expect(rows.map((r) => r.puuid)).toEqual(["p-1", "p-2", "p-3"]);
+    expect(rows.map((r) => r.puuid)).toEqual(["p-1", "p-2"]);
   });
 
   it("collects a second riot id for a member who already has an account", async () => {
@@ -118,17 +111,6 @@ describe("registerRiotAccountsFromHints", () => {
     expect(await prisma.riotAccount.count()).toBe(1);
   });
 
-  it("reads the kakao hint through a survivor's tombstone", async () => {
-    const survivor = await prisma.member.create({ data: { realName: "가", discordUserId: "d-1" } });
-    await prisma.member.create({ data: { kakaoNickname: "가/95/묘비닉#T1", mergedIntoId: survivor.id } });
-    const lookup = lookupFrom({ "묘비닉#T1": found("p-1", "묘비닉", "T1") });
-
-    const result = await registerRiotAccountsFromHints(prisma, lookup, noSleep);
-
-    expect(result.registered).toBe(1);
-    expect((await prisma.riotAccount.findUniqueOrThrow({ where: { puuid: "p-1" } })).memberId).toBe(survivor.id);
-  });
-
   it("skips members whose hints are all registered already and members without any hint", async () => {
     const has = await prisma.member.create({ data: { realName: "가", discordUserId: "d-1", riotId: "닉#1" } });
     await prisma.riotAccount.create({
@@ -141,18 +123,6 @@ describe("registerRiotAccountsFromHints", () => {
 
     expect(result).toEqual({ registered: 0, notFound: 0, conflicts: 0, skipped: 2, unauthorized: false });
     expect(lookup).not.toHaveBeenCalled();
-  });
-
-  it("ignores tombstones as members", async () => {
-    const survivor = await prisma.member.create({ data: { realName: "가", discordUserId: "d-1" } });
-    await prisma.member.create({ data: { kakaoNickname: "가/95/닉#1", mergedIntoId: survivor.id, riotId: "닉#1" } });
-    const lookup = lookupFrom({ "닉#1": found("p-1", "닉", "1") });
-
-    await registerRiotAccountsFromHints(prisma, lookup, noSleep);
-
-    // 묘비는 대상이 아니지만 그 카톡 닉네임은 생존자의 힌트로 쓰였다.
-    expect(lookup).toHaveBeenCalledTimes(1);
-    expect((await prisma.riotAccount.findUniqueOrThrow({ where: { puuid: "p-1" } })).memberId).toBe(survivor.id);
   });
 
   it("counts not-found and conflicts without stopping", async () => {
@@ -210,9 +180,9 @@ describe("countRiotLookupTargets", () => {
     await prisma.riotAccount.create({
       data: { puuid: "p2", memberId: hasMore.id, gameName: "본계정", tagLine: "1", lastSeenAt: new Date() },
     });
-    const survivor = await prisma.member.create({ data: { realName: "다", discordUserId: "d-3" } });
-    await prisma.member.create({ data: { kakaoNickname: "다/95/y#1", mergedIntoId: survivor.id } });
+    // 힌트가 아예 없는 회원은 대상이 아니다.
+    await prisma.member.create({ data: { realName: "다", discordUserId: "d-3" } });
 
-    expect(await countRiotLookupTargets(prisma)).toBe(2);
+    expect(await countRiotLookupTargets(prisma)).toBe(1);
   });
 });

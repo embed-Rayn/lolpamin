@@ -38,7 +38,6 @@ describe("importDiscordMembers", () => {
     expect(member.discordUserId).toBe("d-1");
     expect(member.discordHandle).toBe("minjun");
     expect(member.discordJoinedAt).toEqual(new Date("2026-08-01T00:00:00Z"));
-    expect(member.kakaoNickname).toBeNull();
     expect(member.mmr).toBe(1000);
   });
 
@@ -64,15 +63,17 @@ describe("importDiscordMembers", () => {
     expect(await prisma.member.count()).toBe(0);
   });
 
-  it("leaves kakao-only members untouched", async () => {
-    await prisma.member.create({ data: { kakaoNickname: "유승수/98/ModCow#KR98", realName: "유승수" } });
+  // 디스코드 쪽이 비어 있는 옛 행(손으로 만든 회원)을 임포트가 가져가면 안 된다 —
+  // 같은 사람인지 판단할 근거가 길드 목록에는 없다.
+  it("leaves a member with no discord side untouched", async () => {
+    await prisma.member.create({ data: { realName: "유승수" } });
 
     const result = await importDiscordMembers(prisma, [guildMember()]);
 
     expect(result.created).toBe(1);
     expect(await prisma.member.count()).toBe(2);
-    const kakaoOnly = await prisma.member.findFirstOrThrow({ where: { kakaoNickname: { not: null } } });
-    expect(kakaoOnly.discordUserId).toBeNull();
+    const existing = await prisma.member.findFirstOrThrow({ where: { realName: "유승수" } });
+    expect(existing.discordUserId).toBeNull();
   });
 
   it("does not overwrite a discordJoinedAt that is already recorded", async () => {

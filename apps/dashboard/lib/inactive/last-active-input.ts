@@ -1,6 +1,5 @@
 // The value of an <input type="date">, checked before it reaches the DB. Local
-// midnight because the KakaoTalk import stores local wall-clock times too, so
-// the day count treats both the same way.
+// midnight, so a hand-typed day counts from the same instant the day count uses.
 export function parseLastActiveInput(
   raw: string,
   now: Date,

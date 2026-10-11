@@ -18,9 +18,7 @@ export interface ResetRatingsOptions {
  * 「0/0/0」은 참가 기록을 지우는 대신 기준선 이후 경기만 세는 것으로 만든다.
  * (queries/counted-games.ts 참고. 경기 기록 화면에는 과거 경기가 그대로 남는다.)
  *
- * 묘비(mergedIntoId != null)는 건드리지 않는다 — 묘비의 mmr은 화면 어디에도 쓰이지
- * 않는 흡수 당시의 잔재이고, 해제하면 그 값이 다시 살아나므로 리셋 대상이 아니다.
- * 이미 기록된 GameParticipant의 mmrBefore/mmrAfter도 그대로 둔다: 그건 그 경기
+ * 이미 기록된 GameParticipant의 mmrBefore/mmrAfter는 그대로 둔다: 그건 그 경기
  * 시점의 사실이라 나중에 다시 계산되지 않는다.
  */
 export async function resetAllRatings(
@@ -29,14 +27,12 @@ export async function resetAllRatings(
 ): Promise<ResetRatingsResult> {
   return prisma.$transaction(async (tx) => {
     const members = await tx.member.findMany({
-      where: { mergedIntoId: null },
       select: { id: true, mmr: true, aramMmr: true },
     });
 
     if (kind === "HARD") {
       // 목표값이 하나라 한 문장으로 끝난다. 값이 이미 같은 행까지 덮어써도 결과는 같다.
       await tx.member.updateMany({
-        where: { mergedIntoId: null },
         data: { mmr: applyHardReset(), aramMmr: applyHardReset() },
       });
     } else {

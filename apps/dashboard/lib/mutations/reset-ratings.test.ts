@@ -33,18 +33,6 @@ describe("resetAllRatings (SOFT)", () => {
     expect((await prisma.member.findUniqueOrThrow({ where: { id: low.id } })).mmr).toBe(900);
   });
 
-  it("skips tombstones — their mmr is not a live rating", async () => {
-    const survivor = await prisma.member.create({ data: { discordUserId: "d-1", mmr: 1200 } });
-    const tombstone = await prisma.member.create({
-      data: { kakaoNickname: "유대혁/95/유대혁#KR1", mmr: 1400, mergedIntoId: survivor.id },
-    });
-
-    const result = await resetAllRatings(prisma, SOFT);
-
-    expect(result.count).toBe(1);
-    expect((await prisma.member.findUniqueOrThrow({ where: { id: tombstone.id } })).mmr).toBe(1400);
-  });
-
   it("leaves recorded game history untouched", async () => {
     const member = await prisma.member.create({ data: { discordUserId: "d-1", mmr: 1200 } });
     const game = await prisma.gameResult.create({ data: { playedAt: new Date("2026-08-23T12:00:00Z"), winner: "BLUE" } });
@@ -105,17 +93,6 @@ describe("resetAllRatings (HARD)", () => {
     const refreshed = await prisma.member.findUniqueOrThrow({ where: { id: member.id } });
     expect(refreshed.mmr).toBe(1000);
     expect(refreshed.aramMmr).toBe(1000);
-  });
-
-  it("skips tombstones too", async () => {
-    const survivor = await prisma.member.create({ data: { discordUserId: "d-1", mmr: 1200 } });
-    const tombstone = await prisma.member.create({
-      data: { kakaoNickname: "유대혁/95/유대혁#KR1", mmr: 1400, mergedIntoId: survivor.id },
-    });
-
-    await resetAllRatings(prisma, HARD);
-
-    expect((await prisma.member.findUniqueOrThrow({ where: { id: tombstone.id } })).mmr).toBe(1400);
   });
 });
 

@@ -20,10 +20,10 @@ export function isOwnedByOtherError(error: unknown): boolean {
 
 function displayName(m: {
   realName: string | null;
-  kakaoNickname: string | null;
   discordDisplayName: string | null;
+  discordHandle: string | null;
 }): string {
-  return m.realName ?? m.kakaoNickname ?? m.discordDisplayName ?? "다른";
+  return m.realName ?? m.discordDisplayName ?? m.discordHandle ?? "다른";
 }
 
 /**
@@ -48,7 +48,7 @@ export async function registerRiotAccount(
     const now = new Date();
     const existing = await tx.riotAccount.findUnique({
       where: { puuid: account.puuid },
-      include: { member: { select: { realName: true, kakaoNickname: true, discordDisplayName: true } } },
+      include: { member: { select: { realName: true, discordDisplayName: true, discordHandle: true } } },
     });
 
     if (!existing) {
@@ -78,8 +78,6 @@ export async function registerRiotAccount(
         gameName: account.gameName,
         tagLine: account.tagLine,
         lastSeenAt: now,
-        // 주인이 바뀌면 흡수 표식은 의미를 잃는다 — saveReplayImport와 같은 규칙.
-        absorbedFromId: existing.memberId === memberId ? existing.absorbedFromId : null,
       },
     });
   });

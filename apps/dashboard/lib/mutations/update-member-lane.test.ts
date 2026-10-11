@@ -24,12 +24,12 @@ async function lanesOf(id: string) {
 
 describe("updateMemberLane", () => {
   it("starts every member with no lanes", async () => {
-    const member = await prisma.member.create({ data: { kakaoNickname: "유대혁/95/유대혁#KR1" } });
+    const member = await prisma.member.create({ data: { realName: "유대혁" } });
     expect(await lanesOf(member.id)).toEqual({ mainLane: null, subLane: null });
   });
 
   it("stores main and sub lanes independently", async () => {
-    const member = await prisma.member.create({ data: { kakaoNickname: "유대혁/95/유대혁#KR1" } });
+    const member = await prisma.member.create({ data: { realName: "유대혁" } });
 
     await updateMemberLane(prisma, member.id, "main", "JUG");
     await updateMemberLane(prisma, member.id, "sub", "SUP");
@@ -39,7 +39,7 @@ describe("updateMemberLane", () => {
 
   it("clears a lane back to unknown", async () => {
     const member = await prisma.member.create({
-      data: { kakaoNickname: "유대혁/95/유대혁#KR1", mainLane: "TOP", subLane: "MID" },
+      data: { realName: "유대혁", mainLane: "TOP", subLane: "MID" },
     });
 
     await updateMemberLane(prisma, member.id, "sub", null);
@@ -49,7 +49,7 @@ describe("updateMemberLane", () => {
 
   it("empties the other slot when it already holds the chosen lane", async () => {
     const member = await prisma.member.create({
-      data: { kakaoNickname: "유대혁/95/유대혁#KR1", mainLane: "TOP", subLane: "MID" },
+      data: { realName: "유대혁", mainLane: "TOP", subLane: "MID" },
     });
 
     await updateMemberLane(prisma, member.id, "main", "MID");

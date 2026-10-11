@@ -21,7 +21,7 @@ afterAll(async () => {
 describe("updateMemberLastActive", () => {
   it("stores the given date as the member's last activity", async () => {
     const member = await prisma.member.create({
-      data: { kakaoNickname: "유대혁/95/유대혁#KR1", lastActiveAt: new Date(2026, 0, 1) },
+      data: { realName: "유대혁", lastActiveAt: new Date(2026, 0, 1) },
     });
 
     await updateMemberLastActive(prisma, member.id, new Date(2026, 8, 1));
@@ -31,7 +31,7 @@ describe("updateMemberLastActive", () => {
   });
 
   it("fills in a member that never had one", async () => {
-    const member = await prisma.member.create({ data: { kakaoNickname: "유대혁/95/유대혁#KR1" } });
+    const member = await prisma.member.create({ data: { realName: "유대혁" } });
     expect(member.lastActiveAt).toBeNull();
 
     await updateMemberLastActive(prisma, member.id, new Date(2026, 8, 1));

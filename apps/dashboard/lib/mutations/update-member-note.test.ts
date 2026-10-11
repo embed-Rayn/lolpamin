@@ -20,7 +20,7 @@ afterAll(async () => {
 
 describe("updateMemberNote", () => {
   it("stores the trimmed note", async () => {
-    const member = await prisma.member.create({ data: { kakaoNickname: "유승수/98/ModCow#KR98" } });
+    const member = await prisma.member.create({ data: { realName: "유승수" } });
 
     await updateMemberNote(prisma, member.id, "  휴학 중  ");
 
@@ -30,7 +30,7 @@ describe("updateMemberNote", () => {
 
   it("stores null for an empty note", async () => {
     const member = await prisma.member.create({
-      data: { kakaoNickname: "유승수/98/ModCow#KR98", note: "휴학 중" },
+      data: { realName: "유승수", note: "휴학 중" },
     });
 
     await updateMemberNote(prisma, member.id, "   ");
@@ -41,7 +41,7 @@ describe("updateMemberNote", () => {
 
   it("touches nothing but note", async () => {
     const member = await prisma.member.create({
-      data: { kakaoNickname: "유승수/98/ModCow#KR98", mmr: 1400, realName: "유승수" },
+      data: { realName: "유승수", mmr: 1400, realName: "유승수" },
     });
 
     await updateMemberNote(prisma, member.id, "메모");

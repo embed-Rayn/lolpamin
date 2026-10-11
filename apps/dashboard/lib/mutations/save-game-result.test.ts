@@ -1,7 +1,6 @@
 import { afterAll, beforeEach, describe, expect, it } from "vitest";
 import { PrismaClient } from "@lolpamin/db";
 import { resetDatabase } from "@lolpamin/db/src/test-utils";
-import { absorbMember } from "./absorb-member";
 import { MMR_SETTING_ID } from "../queries/mmr-config";
 import { saveGameResult } from "./save-game-result";
 
@@ -22,7 +21,7 @@ afterAll(async () => {
 
 async function createLinkedMember(mmr: number) {
   return prisma.member.create({
-    data: { discordUserId: `d-${mmr}-${Math.random()}`, kakaoNickname: `k-${mmr}-${Math.random()}`, mmr },
+    data: { discordUserId: `d-${mmr}-${Math.random()}`, mmr },
   });
 }
 
@@ -73,8 +72,10 @@ describe("saveGameResult", () => {
     expect(row.cancelledAt).toBeNull();
   });
 
-  it("rejects a participant who is not fully linked", async () => {
-    const halfMember = await prisma.member.create({ data: { discordUserId: "d-half" } });
+  // 자격은 디스코드 아니면 리플레이로 확인된 라이엇 계정이다. 둘 다 없는 회원은
+  // 손으로 만든 이름뿐이라 그 사람이 그 경기를 뛰었다는 근거가 없다.
+  it("rejects a participant with neither a discord id nor a riot account", async () => {
+    const halfMember = await prisma.member.create({ data: { realName: "이름뿐" } });
     const red1 = await createLinkedMember(1500);
 
     await expect(
@@ -101,13 +102,11 @@ describe("saveGameResult", () => {
     ).rejects.toThrow("cannot be on both teams");
   });
 
-  it("accepts a member linked by discord id and kakao nickname", async () => {
-    // kakaoUserId를 채우는 경로가 시스템에 없다. 카톡 봇이 폐기되면서 사라졌고,
-    // 연결은 kakaoNickname으로 이뤄진다. 그것을 요구하면 아무도 경기에 못 들어간다.
+  it("accepts a Discord-only member — there is no second identity to wait for", async () => {
     const members = await Promise.all(
       Array.from({ length: 2 }, (_, i) =>
         prisma.member.create({
-          data: { discordUserId: `d-${i}`, discordHandle: `h-${i}`, kakaoNickname: `닉-${i}` },
+          data: { discordUserId: `d-${i}`, discordHandle: `h-${i}` },
         })
       )
     );
@@ -120,45 +119,6 @@ describe("saveGameResult", () => {
         redMemberIds: [members[1].id],
       })
     ).resolves.toBeDefined();
-  });
-
-  it("accepts the survivor of an absorb as a participant", async () => {
-    // 흡수는 "연결 완료"여야 한다. 생존자가 카톡 닉네임을 넘겨받지 못하면 계정 연결을
-    // 끝낸 회원이 그대로 내전에서 거부되고, 이 브랜치가 고치려던 "경기 0건"이 남는다.
-    const survivor = await prisma.member.create({ data: { discordUserId: "d-a", discordHandle: "h-a" } });
-    const loser = await prisma.member.create({ data: { kakaoNickname: "유대혁/95/유대혁#KR1" } });
-    await absorbMember(prisma, loser.id, survivor.id);
-    const other = await createLinkedMember(1500);
-
-    await expect(
-      saveGameResult(prisma, {
-        playedAt: new Date(2026, 7, 1),
-        winner: "BLUE",
-        blueMemberIds: [survivor.id],
-        redMemberIds: [other.id],
-      })
-    ).resolves.toBeDefined();
-  });
-
-  it("refuses an absorbed member as a participant", async () => {
-    const survivor = await prisma.member.create({
-      data: { discordUserId: "d-a", kakaoNickname: "닉-a" },
-    });
-    const other = await prisma.member.create({
-      data: { discordUserId: "d-b", kakaoNickname: "닉-b" },
-    });
-    const tombstone = await prisma.member.create({
-      data: { kakaoNickname: "옛닉", mergedIntoId: survivor.id },
-    });
-
-    await expect(
-      saveGameResult(prisma, {
-        playedAt: new Date(2026, 7, 1),
-        winner: "BLUE",
-        blueMemberIds: [tombstone.id],
-        redMemberIds: [other.id],
-      })
-    ).rejects.toThrow();
   });
 
   // 저장된 설정이 있으면 상수 대신 그것으로 계산해야 한다 — 어드민이 바꿔 둔 K값이
@@ -202,20 +162,6 @@ describe("saveGameResult", () => {
     });
 
     expect(result.updates).toHaveLength(2);
-  });
-
-  it("still refuses a half-linked member with no riot account", async () => {
-    const blue = await prisma.member.create({ data: { kakaoNickname: "배성민/97/성민탑#KR1", mmr: 1000 } });
-    const red = await createLinkedMember(1000);
-
-    await expect(
-      saveGameResult(prisma, {
-        playedAt: new Date("2026-09-05T12:00:00Z"),
-        blueMemberIds: [blue.id],
-        redMemberIds: [red.id],
-        winner: "BLUE",
-      }),
-    ).rejects.toThrow(/must be fully linked/);
   });
 
   it("stores the replay key and refuses the same replay twice", async () => {
