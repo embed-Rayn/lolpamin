@@ -308,11 +308,14 @@ The key cannot tell two 동명이인 of the same birth year apart. `normalizeKak
 catches the visible case — it aborts the whole batch when one group holds two
 different `discordUserId`s rather than silently discarding a hand-made link.
 
-KakaoTalk import (`apps/dashboard/lib/kakao-import/`) parses a Korean `.txt` export: `--------------- YYYY년 M월 D일 요일 ---------------` date separators plus `[이름] [오전 H:MM] 본문` headers, with continuation lines folded into the preceding message. A mention is `@` anywhere in a line to end of line (recruitment posts write `1. @닉네임`).
-Nothing filters what follows: the 대기 (waitlist) section is not recognised and its
-entries count as activity like any other mention — deliberately, since writing your
-name in the chatroom is what inactivity measures. The flip side is that an `@` in a
-header line (`@태그해서 작성해주세요`) becomes a member too. Idempotency is a **watermark**: only mentions strictly newer than `max(MentionLog.mentionedAt)` are processed, so re-uploading the same file is a no-op. This means the import is append-only in time — a backfill of an older export will be skipped entirely.
+KakaoTalk import (`apps/dashboard/lib/kakao-import/`) parses a Korean `.txt` export: `--------------- YYYY년 M월 D일 요일 ---------------` date separators plus `[이름] [오전 H:MM] 본문` headers, with continuation lines folded into the preceding message. Only **recruitment posts** are read (`isRecruitmentPost`): a message carrying the
+`@태그해서 작성해주세요` header or a numbered `1. @닉네임` sign-up line. A mention in
+ordinary chat (`@누구 어디가심?`) is dropped — it says nothing about the mentioned person,
+and its trailing chatter used to become a junk nickname and a junk member. Inside a post a
+mention is `@` anywhere in a line to end of line, whatever the marker (`1,`, `대기 1`, bare
+`@`): the 대기 (waitlist) section counts as activity like any other entry — deliberately,
+since writing your name in a post is what inactivity measures. The flip side is that the
+`@태그해서 작성해주세요` header line becomes a member too. Idempotency is a **watermark**: only mentions strictly newer than `max(MentionLog.mentionedAt)` are processed, so re-uploading the same file is a no-op. This means the import is append-only in time — a backfill of an older export will be skipped entirely.
 
 `.rofl` 리플레이 임포트(`apps/dashboard/lib/replay-import/`)는 파일 맨 뒤의 **평문 JSON**만
 읽는다(`parseRoflMetadata`). 마지막 4바이트가 그 JSON의 길이(u32 LE)이고, `statsJson`은

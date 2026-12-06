@@ -24,8 +24,8 @@ const FIRST_UPLOAD = [
   "게임구인방 님과 카카오톡 대화",
   "저장한 날짜 : 2026-08-29 22:58:30",
   "--------------- 2026년 8월 29일 토요일 ---------------",
-  "[김민준/94/늑 대#1003] [오전 9:00] @이서준/96/뚜비뚜밥#뚜비얌",
-  "[김민준/94/늑 대#1003] [오전 9:05] @박지현/95/사육사#1003",
+  "[김민준/94/늑 대#1003] [오전 9:00] 1. @이서준/96/뚜비뚜밥#뚜비얌",
+  "[김민준/94/늑 대#1003] [오전 9:05] 1. @박지현/95/사육사#1003",
 ].join("\n");
 
 describe("processKakaoExport", () => {
@@ -73,8 +73,8 @@ describe("processKakaoExport", () => {
       "게임구인방 님과 카카오톡 대화",
       "저장한 날짜 : 2026-08-29 23:00:00",
       "--------------- 2026년 8월 29일 토요일 ---------------",
-      "[김민준/94/늑 대#1003] [오전 9:00] @이서준/96/뚜비뚜밥#뚜비얌",
-      "[김민준/94/늑 대#1003] [오전 9:10] @박지현/95/사육사#1003",
+      "[김민준/94/늑 대#1003] [오전 9:00] 1. @이서준/96/뚜비뚜밥#뚜비얌",
+      "[김민준/94/늑 대#1003] [오전 9:10] 1. @박지현/95/사육사#1003",
     ].join("\n");
 
     const result = await processKakaoExport(prisma, secondUpload);
@@ -98,7 +98,7 @@ describe("processKakaoExport", () => {
       "게임구인방 님과 카카오톡 대화",
       "저장한 날짜 : 2026-08-29 23:00:00",
       "--------------- 2026년 8월 29일 토요일 ---------------",
-      "[김민준/94/늑 대#1003] [오전 9:05] @최유진/98/뀨 잇#KR01",
+      "[김민준/94/늑 대#1003] [오전 9:05] 1. @최유진/98/뀨 잇#KR01",
     ].join("\n");
 
     const result = await processKakaoExport(prisma, exactBoundaryUpload);
@@ -118,8 +118,8 @@ describe("processKakaoExport", () => {
   it("treats a nickname with a parenthesised note as the same member", async () => {
     const upload = [
       "--------------- 2026년 8월 29일 토요일 ---------------",
-      "[갑] [오전 9:00] @유승수/98/ModCow#KR98(7시30분 도착)",
-      "[갑] [오전 9:05] @유승수/98/ModCow#KR98",
+      "[갑] [오전 9:00] 1. @유승수/98/ModCow#KR98(7시30분 도착)",
+      "[갑] [오전 9:05] 1. @유승수/98/ModCow#KR98",
     ].join("\n");
 
     const result = await processKakaoExport(prisma, upload);
@@ -134,7 +134,7 @@ describe("processKakaoExport", () => {
   it("fills realName from the nickname when creating a member", async () => {
     const upload = [
       "--------------- 2026년 8월 29일 토요일 ---------------",
-      "[갑] [오전 9:00] @유승수/98/ModCow#KR98(7시30분 도착)",
+      "[갑] [오전 9:00] 1. @유승수/98/ModCow#KR98(7시30분 도착)",
     ].join("\n");
 
     await processKakaoExport(prisma, upload);
@@ -152,7 +152,7 @@ describe("processKakaoExport", () => {
       prisma,
       [
         "--------------- 2026년 8월 29일 토요일 ---------------",
-        "[갑] [오전 9:00] @유승수/98/ModCow#KR98",
+        "[갑] [오전 9:00] 1. @유승수/98/ModCow#KR98",
       ].join("\n")
     );
 
@@ -163,7 +163,7 @@ describe("processKakaoExport", () => {
   it("skips a mention whose entire nickname is a note", async () => {
     const upload = [
       "--------------- 2026년 8월 29일 토요일 ---------------",
-      "[갑] [오전 9:00] @(8시 도착)",
+      "[갑] [오전 9:00] 1. @(8시 도착)",
     ].join("\n");
 
     const result = await processKakaoExport(prisma, upload);
@@ -184,7 +184,7 @@ describe("processKakaoExport", () => {
       "게임구인방 님과 카카오톡 대화",
       "저장한 날짜 : 2026-09-01 10:00:00",
       "--------------- 2026년 9월 1일 화요일 ---------------",
-      "[김민준/94/늑 대#1003] [오전 9:00] @유대혁/95/옛닉#KR1",
+      "[김민준/94/늑 대#1003] [오전 9:00] 1. @유대혁/95/옛닉#KR1",
     ].join("\n");
 
     const result = await processKakaoExport(prisma, upload);
@@ -218,7 +218,7 @@ describe("processKakaoExport", () => {
       "게임구인방 님과 카카오톡 대화",
       "저장한 날짜 : 2026-09-01 10:00:00",
       "--------------- 2026년 9월 1일 화요일 ---------------",
-      "[김민준/94/늑 대#1003] [오전 9:00] @유대혁/95/뚜비뚜밥#뚜비얌",
+      "[김민준/94/늑 대#1003] [오전 9:00] 1. @유대혁/95/뚜비뚜밥#뚜비얌",
     ].join("\n");
 
     const result = await processKakaoExport(prisma, upload);
@@ -252,7 +252,7 @@ describe("processKakaoExport", () => {
       "게임구인방 님과 카카오톡 대화",
       "저장한 날짜 : 2026-09-01 10:00:00",
       "--------------- 2026년 9월 1일 화요일 ---------------",
-      `[갑] [오전 9:00] @${sharedNickname}`,
+      `[갑] [오전 9:00] 1. @${sharedNickname}`,
     ].join("\n");
 
     const result = await processKakaoExport(prisma, upload);

@@ -18,6 +18,17 @@ interface PendingMessage {
   lines: string[];
 }
 
+// A recruitment post carries the "@태그해서 작성해주세요" header or a numbered
+// "1. @닉네임" sign-up line. Only those count as activity: a mention in ordinary
+// chat ("@누구 어디가심?") says nothing about the mentioned person, and the
+// trailing chatter after the @ became a junk nickname — and a junk member.
+const RECRUIT_HEADER_RE = /태그해서\s*작성/;
+const NUMBERED_SIGNUP_RE = /^\s*\d+\.\s*@/m;
+
+function isRecruitmentPost(rawMessage: string): boolean {
+  return RECRUIT_HEADER_RE.test(rawMessage) || NUMBERED_SIGNUP_RE.test(rawMessage);
+}
+
 function to24Hour(ampm: "오전" | "오후", hour: number): number {
   if (ampm === "오전") return hour === 12 ? 0 : hour;
   return hour === 12 ? 12 : hour + 12;
@@ -31,6 +42,12 @@ export function parseKakaoExport(text: string): ParsedMention[] {
   function flush(): void {
     if (!pending) return;
     const rawMessage = pending.lines.join("\n");
+    if (!isRecruitmentPost(rawMessage)) {
+      pending = null;
+      return;
+    }
+    // Inside a post every @-line counts, whatever its marker ("1,", "대기 1",
+    // bare "@") — writing your name in a post is the activity being measured.
     for (const line of pending.lines) {
       const trimmed = line.trim();
       // Mentions appear as "@닉네임" anywhere on a line — often after a
