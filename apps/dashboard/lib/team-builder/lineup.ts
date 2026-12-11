@@ -13,7 +13,7 @@ import {
 import type { DraftPoolMember } from "@/lib/queries/draft-pool";
 import { buildCandidates, guestKey, memberKey, type Candidate, type Guest } from "@/lib/draft/candidates";
 
-// 수동 팀짜기의 게스트는 티어를 손으로 고른다 — 팀 티어 합에 들어가야 해서다.
+// 운영진 팀 빌딩의 게스트는 티어를 손으로 고른다 — 팀 티어 합에 들어가야 해서다.
 export interface LineupGuest extends Guest {
   tier: MemberTier;
 }

@@ -90,8 +90,8 @@ export async function AppShell({ activeNav, pageTitle, pageDesc, desktopOnly, ch
   ];
   if (currentAdmin) {
     matchItems.push(
-      { key: "replay-import", href: "/replay-import", label: "리플레이 불러오기", icon: "film" },
-      { key: "team-builder", href: "/team-builder", label: "수동 팀짜기", icon: "grid" },
+      { key: "replay-import", href: "/replay-import", label: "내전 리플레이 등록", icon: "film" },
+      { key: "team-builder", href: "/team-builder", label: "운영진 팀 빌딩", icon: "grid" },
     );
   }
 

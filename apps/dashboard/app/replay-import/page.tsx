@@ -16,7 +16,7 @@ export default async function ReplayImportPage() {
   return (
     <AppShell
       activeNav="replay-import"
-      pageTitle="리플레이 불러오기"
+      pageTitle="내전 리플레이 등록"
       pageDesc="롤 클라이언트의 .rofl 파일 업로드 → 참가자 매칭 → 내전 결과 저장"
       desktopOnly
     >

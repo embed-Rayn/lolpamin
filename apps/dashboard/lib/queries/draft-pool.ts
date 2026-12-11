@@ -6,7 +6,7 @@ export interface DraftPoolMember {
   id: string;
   name: string;
   mmr: number;
-  // 산정티어. 수동 팀짜기가 점수 합을 낸다(tierScore).
+  // 산정티어. 운영진 팀 빌딩가 점수 합을 낸다(tierScore).
   tier: MemberTier;
   // 최고티어. 참고값이라 점수에 들어가지 않는다.
   peakTier: MemberTier;

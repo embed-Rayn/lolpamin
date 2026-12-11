@@ -23,7 +23,7 @@ export default async function TeamBuilderPage() {
   return (
     <AppShell
       activeNav="team-builder"
-      pageTitle="수동 팀짜기"
+      pageTitle="운영진 팀 빌딩"
       pageDesc="참여자를 끌어 양 팀 라인업을 짜고 티어·MMR 차이를 봅니다"
       desktopOnly
     >
