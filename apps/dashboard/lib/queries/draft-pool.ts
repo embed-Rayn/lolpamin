@@ -1,4 +1,4 @@
-import type { Lane, PrismaClient } from "@lolpamin/db";
+import type { Lane, MemberTier, PrismaClient } from "@lolpamin/db";
 import { topMasteries, type MasteryEntry } from "@lolpamin/core";
 import { getLinkedMembers } from "./linked-members";
 
@@ -8,6 +8,8 @@ export interface DraftPoolMember {
   mmr: number;
   wins: number;
   losses: number;
+  // 산정티어 — 관리자가 손으로 매긴 현재 솔랭 티어.
+  tier: MemberTier;
   mainLane: Lane | null;
   subLane: Lane | null;
   // 대표 계정 "이름#태그". 계정이 없으면 손으로 적은 Member.riotId, 그것도 없으면 null.
@@ -28,6 +30,7 @@ export async function getDraftPool(prisma: PrismaClient): Promise<DraftPoolMembe
     where: { id: { in: linked.map((m) => m.id) } },
     select: {
       id: true,
+      tier: true,
       mainLane: true,
       subLane: true,
       riotId: true,
@@ -65,6 +68,7 @@ export async function getDraftPool(prisma: PrismaClient): Promise<DraftPoolMembe
       mmr: m.mmr,
       wins: m.wins,
       losses: m.losses,
+      tier: detail.tier,
       mainLane: detail.mainLane,
       subLane: detail.subLane,
       riotId: representative ? `${representative.gameName}#${representative.tagLine}` : detail.riotId,

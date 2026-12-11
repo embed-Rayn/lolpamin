@@ -4,7 +4,7 @@ import type { DraftPoolMember } from "@/lib/queries/draft-pool";
 import { buildCandidates, guestKey, guestNameError, memberKey, normalizeGuestName, teamAverage } from "./candidates";
 
 const member = (id: string, name: string, mmr: number): DraftPoolMember => ({
-  id, name, mmr, wins: 1, losses: 2, mainLane: "TOP", subLane: null,
+  id, name, mmr, wins: 1, losses: 2, tier: "GOLD_1", mainLane: "TOP", subLane: null,
   riotId: `${name}#KR1`, extraAccounts: 0, masteries: [],
 });
 
@@ -14,7 +14,7 @@ describe("buildCandidates", () => {
   it("keeps only participants and sorts by MMR, guests included", () => {
     const rows = buildCandidates(pool, ["c", "a"], [{ name: "손님", mmr: 1050, mainLane: null, subLane: "SUP" }]);
     expect(rows.map((r) => r.key)).toEqual([memberKey("a"), guestKey("손님"), memberKey("c")]);
-    expect(rows[1]).toMatchObject({ isGuest: true, wins: null, losses: null, riotId: null, masteries: [], subLane: "SUP" });
+    expect(rows[1]).toMatchObject({ isGuest: true, wins: null, losses: null, tier: null, riotId: null, masteries: [], subLane: "SUP" });
   });
 
   it("drops participant ids the pool no longer has", () => {
