@@ -86,8 +86,12 @@ so an untouched 1000 neither drags the mean nor shows up as 0 in it.
 `/member-info` is read-only for everyone, admins included. Every member edit lives on
 `/member-admin` (operator, desktop-only; `/members` stays the `/rift` redirect because
 browsers cache a 308): 이름, 나이, 최고/산정티어, 주/부라인, 라이엇 계정, 최근 활동 날짜,
-비고, plus the three once-an-hour Riot batches (PUUID → Riot ID, champion masteries, peak tier) as
-`RiotRefreshButton`, which `/link-accounts` also uses for the Riot ID one. 나이 is
+비고, plus `RiotAutoRefreshNotice`, which reports the three Riot batches (PUUID → Riot ID and
+peak tier weekly, champion masteries twice a week). They have **no manual button**: an hourly
+tick started from `instrumentation.ts` (production only, `lib/riot-auto-refresh/`) runs each
+batch whose interval has elapsed since its `SiteSetting.*RefreshedAt`, Riot IDs first.
+Registering an account by 이름#태그 on `/member-admin` immediately runs masteries and peak tier
+for that member alone (`memberId` option: no interval check, no timestamp). 나이 is
 `Member.age` (the two-digit birth year imports read from the nickname) when set, else the
 nickname's (`fullBirthYear`) — both pages use that rule. 모스트 is `topMasteries` over every
 `ChampionMastery` row of the member's accounts, summed at read time.
@@ -138,8 +142,8 @@ names and 동명이인 are listed, and 「찾은 사람 모두 선택」 adds th
 
 Candidates show combined champion mastery: `ChampionMastery` caches Riot
 Champion-Mastery-V4 per `RiotAccount` (cascade on delete), refreshed by
-`refreshChampionMasteries` at most once an hour (`SiteSetting.masteryRefreshedAt`, same
-rules as the Riot ID refresh). Its button lives on `/member-admin`, not `/matches`. Points add up across a member's accounts and the highest level stands for the
+`refreshChampionMasteries` twice a week, automatically (`MASTERY_REFRESH_INTERVAL_MS`,
+`SiteSetting.masteryRefreshedAt`, same rules as the Riot ID refresh). Points add up across a member's accounts and the highest level stands for the
 champion (`topMasteries`). The API names champions by numeric key, mapped through
 `ddragon-map.json`'s `championKeys`.
 
@@ -268,7 +272,7 @@ Separately from MMR, each member carries a solo-queue `tier` (`MemberTier`, defa
 `UNRANKED`, shown as 산정티어) that an admin sets by hand — an operator value, shown and
 edited on `/member-admin` only; `/member-info` shows just 최고티어 and cannot sort by it.
 `Member.peakTier` (최고티어) is a second hand-entered tier, a reference that feeds no score.
-The 최고티어 갱신 button on `/member-admin` (`refreshPeakTiers`, own once-an-hour
+The weekly automatic 최고티어 갱신 (`refreshPeakTiers`, own
 `SiteSetting.tierRefreshedAt`) also raises it: per account it reads the current solo-queue
 rank from League-V4 (`lookupSoloRank`; the API has no past seasons, so history accrues only
 from here on), takes each member's highest, and writes it only when above the stored value —
@@ -365,13 +369,12 @@ ID와 `Member.riotId`는 사람이 손으로 적은 값이라 오타·태그 누
 1초 20회·2분 100회)를 거친다 — 배치는 429로 끊기지 않고 느려진다.
 
 저장된 표기는 늙는다 — 인게임에서 이름을 바꿔도 PUUID는 그대로라서다. "PUUID로 라이엇 ID
-갱신"(`refreshRiotAccountIds` + `lookupRiotAccountByPuuid`, `/member-admin`·`/link-accounts`)이
+갱신"(`refreshRiotAccountIds` + `lookupRiotAccountByPuuid`, 자동 실행)이
 회원에게 붙은 계정만 골라 `apiPuuid`로 되읽고 달라진 `gameName`/`tagLine`만 고쳐 쓴다. 이 이름이
-최신이어야 `apiPuuid`를 다시 받아야 할 때 이름#태그 조회가 맞는다. **1시간에 한 번** 제한이고
-(`REFRESH_COOLDOWN_MS`, 숙련도 배치와 공유), 그 근거는 `SiteSetting.riotIdRefreshedAt` —
-브라우저가 아니라 DB에 둬야 관리자가 여럿이어도 같은 한도를 본다. 한 계정이라도 읽어 낸 실행만
-시각을 남긴다 — 대상이 없거나 키가 죽었거나 전부 실패한 실행까지 제한을 걸면 원인을 고친 뒤
-바로 다시 못 돌린다.
+최신이어야 `apiPuuid`를 다시 받아야 할 때 이름#태그 조회가 맞는다. **주 1회** 자동으로 돌고
+(`RIOT_ID_REFRESH_INTERVAL_MS`), 그 근거는 `SiteSetting.riotIdRefreshedAt` — 컨테이너를 다시 띄워도
+차례가 이어진다. 한 계정이라도 읽어 낸 실행만 시각을 남긴다 — 대상이 없거나 키가 죽었거나 전부
+실패한 실행은 다음 시간 틱에 다시 돈다.
 
 `RiotAccount.memberId`는 FK가 `onDelete: Restrict`다. 이 테이블에서 `memberId = null`은
 "연결 안 됨"이 아니라 "우리 회원이 아님을 확인함, 다시 묻지 말 것"이라는 확정 상태라서다.

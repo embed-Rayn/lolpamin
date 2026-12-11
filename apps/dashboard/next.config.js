@@ -12,6 +12,8 @@ try {
 const nextConfig = {
   transpilePackages: ["@lolpamin/core", "@lolpamin/db"],
   experimental: {
+    // instrumentation.ts starts the Riot auto-refresh scheduler (Next 14 still gates it).
+    instrumentationHook: true,
     serverActions: {
       bodySizeLimit: "20mb",
     },

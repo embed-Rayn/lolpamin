@@ -4,7 +4,6 @@ import type { LookupRiotAccount } from "@/lib/riot-api/account";
 import type { LookupSoloRank } from "@/lib/riot-api/league";
 import { withApiPuuid } from "./api-puuid";
 import { SITE_SETTING_ID } from "../queries/site-theme";
-import { REFRESH_COOLDOWN_MS } from "./refresh-riot-account-ids";
 
 export interface PeakTierRefreshResult {
   // 현재 솔로랭크가 저장된 최고티어보다 높아 올린 회원.
@@ -20,8 +19,11 @@ export interface PeakTierRefreshResult {
 }
 
 export const REFRESH_PEAK_TIERS_ERRORS = {
-  tooSoon: "최근 1시간 안에 이미 최고티어를 갱신했습니다. 잠시 후 다시 시도해 주세요.",
+  tooSoon: "아직 최고티어 자동 갱신 주기가 돌아오지 않았습니다.",
 } as const;
+
+// 주 1회 자동 실행(lib/riot-auto-refresh). 손으로 돌리는 버튼은 없다.
+export const PEAK_TIER_REFRESH_INTERVAL_MS = 7 * 24 * 60 * 60 * 1000;
 
 const RATE_LIMIT_BACKOFF_MS = 2000;
 
@@ -40,7 +42,7 @@ export async function getPeakTierRefreshAvailability(
     prisma.riotAccount.count({ where: { memberId: { not: null } } }),
   ]);
   const lastRefreshedAt = row?.tierRefreshedAt ?? null;
-  const allowed = lastRefreshedAt === null || now.getTime() - lastRefreshedAt.getTime() >= REFRESH_COOLDOWN_MS;
+  const allowed = lastRefreshedAt === null || now.getTime() - lastRefreshedAt.getTime() >= PEAK_TIER_REFRESH_INTERVAL_MS;
   return { allowed, lastRefreshedAt, accountCount };
 }
 
@@ -50,23 +52,27 @@ export async function getPeakTierRefreshAvailability(
  * 기록은 채울 수 없고, 최고티어는 이 배치를 돌릴 때마다 올라갈 수만 있다.
  *
  * 숙련도 배치와 따로 둔 이유: 티어는 자주 볼 일이 없는데, 함께 돌리면 모스트를 갱신할
- * 때마다 호출이 두 배가 된다. API PUUID 처리·한도·시각 기록 규칙은 숙련도 배치와 같다.
+ * 때마다 호출이 두 배가 된다. API PUUID 처리·주기·시각 기록 규칙은 숙련도 배치와 같고,
+ * `memberId`를 주면 숙련도 배치처럼 그 회원만, 주기와 무관하게 돈다.
  */
 export async function refreshPeakTiers(
   prisma: PrismaClient,
   lookupByRiotId: LookupRiotAccount,
   lookupRank: LookupSoloRank,
-  deps: { now?: Date; sleep?: (ms: number) => Promise<void> } = {},
+  deps: { now?: Date; sleep?: (ms: number) => Promise<void>; memberId?: string } = {},
 ): Promise<PeakTierRefreshResult> {
   const now = deps.now ?? new Date();
   const sleep = deps.sleep ?? ((ms: number) => new Promise<void>((resolve) => setTimeout(resolve, ms)));
+  const scoped = deps.memberId !== undefined;
 
-  const { allowed } = await getPeakTierRefreshAvailability(prisma, now);
-  if (!allowed) throw new Error(REFRESH_PEAK_TIERS_ERRORS.tooSoon);
+  if (!scoped) {
+    const { allowed } = await getPeakTierRefreshAvailability(prisma, now);
+    if (!allowed) throw new Error(REFRESH_PEAK_TIERS_ERRORS.tooSoon);
+  }
 
   const result: PeakTierRefreshResult = { raised: 0, unchanged: 0, notFound: 0, failed: 0, unauthorized: false };
   const accounts = await prisma.riotAccount.findMany({
-    where: { memberId: { not: null } },
+    where: { memberId: scoped ? deps.memberId : { not: null } },
     select: { id: true, memberId: true, apiPuuid: true, gameName: true, tagLine: true },
     orderBy: { firstSeenAt: "asc" },
   });
@@ -128,9 +134,9 @@ export async function refreshPeakTiers(
     result.unchanged = members.length - raises.length;
   }
 
-  // 한 계정도 읽지 못한 실행, 키가 죽어 중단된 실행은 한 시간을 쓰지 않는다 — 원인을 고친 뒤
-  // 바로 다시 돌릴 수 있어야 한다.
-  if (bestTiers.size > 0 && !result.unauthorized) {
+  // 한 계정도 읽지 못한 실행, 키가 죽어 중단된 실행은 시각을 남기지 않는다 — 다음 자동 실행이
+  // 곧바로 다시 돈다.
+  if (bestTiers.size > 0 && !result.unauthorized && !scoped) {
     await prisma.siteSetting.upsert({
       where: { id: SITE_SETTING_ID },
       create: { id: SITE_SETTING_ID, tierRefreshedAt: now },

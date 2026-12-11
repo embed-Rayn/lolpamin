@@ -121,18 +121,37 @@ describe("refreshChampionMasteries", () => {
     expect(await masteriesOf("p-1")).toEqual([[1, 1, 1]]);
   });
 
-  it("allows one run per hour", async () => {
+  it("runs twice a week — 3.5 days apart", async () => {
     const m = await prisma.member.create({ data: { realName: "가" } });
     await account(m.id, "p-1");
     const now = new Date("2026-09-23T12:00:00Z");
     await refreshChampionMasteries(prisma, noByRiotId, lookupFrom({ "p-1": ok() }), { ...noSleep, now });
 
     await expect(
-      refreshChampionMasteries(prisma, noByRiotId, lookupFrom({}), { ...noSleep, now: new Date("2026-09-23T12:59:00Z") }),
+      refreshChampionMasteries(prisma, noByRiotId, lookupFrom({}), { ...noSleep, now: new Date("2026-09-26T23:59:00Z") }),
     ).rejects.toThrow(REFRESH_MASTERIES_ERRORS.tooSoon);
 
-    const later = await getMasteryRefreshAvailability(prisma, new Date("2026-09-23T13:00:00Z"));
+    const later = await getMasteryRefreshAvailability(prisma, new Date("2026-09-27T00:00:00Z"));
     expect(later).toEqual({ allowed: true, lastRefreshedAt: now, accountCount: 1 });
+  });
+
+  it("refreshes one member on demand, ignoring the interval and leaving no timestamp", async () => {
+    const a = await prisma.member.create({ data: { realName: "가" } });
+    const b = await prisma.member.create({ data: { realName: "나" } });
+    await account(a.id, "p-a");
+    await account(b.id, "p-b");
+    const now = new Date("2026-09-23T12:00:00Z");
+    await prisma.siteSetting.create({ data: { id: SITE_SETTING_ID, masteryRefreshedAt: now } });
+    const lookup = lookupFrom({ "p-a": ok([1, 7, 500]), "p-b": ok([2, 7, 500]) });
+
+    const result = await refreshChampionMasteries(prisma, noByRiotId, lookup, { ...noSleep, now, memberId: a.id });
+
+    expect(result.refreshed).toBe(1);
+    expect(lookup).toHaveBeenCalledTimes(1);
+    expect(await masteriesOf("p-a")).toEqual([[1, 7, 500]]);
+    expect(await masteriesOf("p-b")).toEqual([]);
+    const row = await prisma.siteSetting.findUniqueOrThrow({ where: { id: SITE_SETTING_ID } });
+    expect(row.masteryRefreshedAt).toEqual(now);
   });
 
   it("fills a missing API PUUID from the Riot ID once and reuses it", async () => {
@@ -149,7 +168,7 @@ describe("refreshChampionMasteries", () => {
     expect((await prisma.riotAccount.findUniqueOrThrow({ where: { puuid: "replay-uuid" } })).apiPuuid).toBe("enc-1");
 
     byRiotId.mockClear();
-    await refreshChampionMasteries(prisma, byRiotId, lookup, { ...noSleep, now: new Date("2026-09-23T13:00:00Z") });
+    await refreshChampionMasteries(prisma, byRiotId, lookup, { ...noSleep, now: new Date("2026-09-27T00:00:00Z") });
     expect(byRiotId).not.toHaveBeenCalled();
   });
 

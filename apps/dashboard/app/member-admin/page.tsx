@@ -1,7 +1,7 @@
 import { redirect } from "next/navigation";
 import { loginPathFor } from "@/lib/auth/next-path";
 import { AppShell } from "@/components/AppShell";
-import { RiotRefreshButton } from "@/components/RiotRefreshButton";
+import { RiotAutoRefreshNotice } from "@/components/RiotAutoRefreshNotice";
 import { MemberAdminTable } from "@/components/MemberAdminTable";
 import { getCurrentAdmin } from "@/lib/auth/current-admin";
 import { prisma } from "@/lib/prisma";
@@ -27,11 +27,7 @@ export default async function MemberAdminPage({
   return (
     <AppShell activeNav="member-admin" pageTitle="회원 관리" pageDesc="회원 명부 편집 · 티어 · 라인 · 활동" desktopOnly>
       <div className="flex flex-col gap-4 px-7 pb-10 pt-6">
-        <div className="flex flex-wrap items-center gap-3">
-          <RiotRefreshButton kind="riotIds" />
-          <RiotRefreshButton kind="masteries" />
-          <RiotRefreshButton kind="peakTiers" />
-        </div>
+        <RiotAutoRefreshNotice />
         <section className="overflow-hidden rounded-xl border border-ink/[.06] bg-surface">
           <MemberAdminTable rows={rows} sort={sort} dir={dir} />
         </section>

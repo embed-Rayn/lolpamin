@@ -17,15 +17,14 @@ export interface RiotIdRefreshResult {
 }
 
 export const REFRESH_RIOT_IDS_ERRORS = {
-  tooSoon: "최근 1시간 안에 이미 갱신했습니다. 잠시 후 다시 시도해 주세요.",
+  tooSoon: "아직 라이엇 ID 자동 갱신 주기가 돌아오지 않았습니다.",
 } as const;
 
 const RATE_LIMIT_BACKOFF_MS = 2000;
 
-// 한 시간에 한 번. 호출 속도는 riotGet 앞의 제한기(1초 20회, 2분 100회)가 지키고, 이 제한은
-// 한 실행이 2분 창을 거의 다 쓰는 배치를 연달아 누르지 못하게만 한다. 이름·숙련도는 한 시간보다
-// 자주 바뀔 일이 없다.
-export const REFRESH_COOLDOWN_MS = 60 * 60 * 1000;
+// 주 1회 자동 실행(lib/riot-auto-refresh). 손으로 돌리는 버튼은 없다. 호출 속도는 riotGet 앞의
+// 제한기(1초 20회, 2분 100회)가 지키고, 이 주기는 배치가 언제 다시 돌 차례인지만 정한다.
+export const RIOT_ID_REFRESH_INTERVAL_MS = 7 * 24 * 60 * 60 * 1000;
 
 export interface RiotIdRefreshAvailability {
   allowed: boolean;
@@ -47,7 +46,7 @@ export async function getRiotIdRefreshAvailability(
   ]);
 
   const lastRefreshedAt = row?.riotIdRefreshedAt ?? null;
-  const allowed = lastRefreshedAt === null || now.getTime() - lastRefreshedAt.getTime() >= REFRESH_COOLDOWN_MS;
+  const allowed = lastRefreshedAt === null || now.getTime() - lastRefreshedAt.getTime() >= RIOT_ID_REFRESH_INTERVAL_MS;
   return { allowed, lastRefreshedAt, accountCount };
 }
 
@@ -59,7 +58,7 @@ export async function getRiotIdRefreshAvailability(
  * 회원에게 붙은 계정만 본다 — `memberId = null`은 "우리 회원이 아님을 확인함"이라 화면에
  * 이름이 나갈 일이 없고, 그 표기를 최신으로 유지하려고 호출 한도를 쓸 이유가 없다.
  *
- * REFRESH_COOLDOWN_MS에 한 번으로 묶는다. 시각은 한 계정이라도 읽어 낸 실행만 기록한다 —
+ * RIOT_ID_REFRESH_INTERVAL_MS에 한 번으로 묶는다. 시각은 한 계정이라도 읽어 낸 실행만 기록한다 —
  * 대상이 없거나 키가 죽었거나 전부 실패한 실행까지 제한 시간을 잡아먹으면, 원인을 고친 뒤
  * 바로 다시 못 돌린다.
  */

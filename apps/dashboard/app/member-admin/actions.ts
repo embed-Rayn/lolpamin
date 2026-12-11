@@ -9,21 +9,11 @@ import { updateMemberNote } from "@/lib/mutations/update-member-note";
 import { updateMemberLane, type LaneSlot } from "@/lib/mutations/update-member-lane";
 import { updateMemberPeakTier } from "@/lib/mutations/update-member-peak-tier";
 import { updateMemberAge } from "@/lib/mutations/update-member-age";
-import {
-  getMasteryRefreshAvailability,
-  refreshChampionMasteries,
-  REFRESH_MASTERIES_ERRORS,
-  type MasteryRefreshResult,
-} from "@/lib/mutations/refresh-champion-masteries";
+import { refreshChampionMasteries } from "@/lib/mutations/refresh-champion-masteries";
 import { lookupRiotAccount } from "@/lib/riot-api/account";
 import { lookupChampionMasteries } from "@/lib/riot-api/mastery";
 import { lookupSoloRank } from "@/lib/riot-api/league";
-import {
-  getPeakTierRefreshAvailability,
-  refreshPeakTiers,
-  REFRESH_PEAK_TIERS_ERRORS,
-  type PeakTierRefreshResult,
-} from "@/lib/mutations/refresh-peak-tiers";
+import { refreshPeakTiers } from "@/lib/mutations/refresh-peak-tiers";
 import {
   isOwnedByOtherError,
   registerRiotAccount,
@@ -111,10 +101,21 @@ export async function registerRiotAccountByLookupAction(
     return { error: "라이엇 계정을 등록하지 못했습니다." };
   }
 
+  // 새 계정의 모스트 챔피언과 최고티어는 다음 자동 실행(주 2회 / 주 1회)을 기다리지 않고
+  // 이 회원 몫만 바로 받는다. 등록은 이미 끝났으므로 여기서 난 실패는 화면에 올리지 않는다 —
+  // 다음 자동 실행이 다시 받는다.
+  try {
+    await refreshChampionMasteries(prisma, lookupRiotAccount, lookupChampionMasteries, { memberId });
+    await refreshPeakTiers(prisma, lookupRiotAccount, lookupSoloRank, { memberId });
+  } catch (error) {
+    console.error(error);
+  }
+
   // 계정이 붙으면 saveGameResult의 완화 조건이 바뀌므로 매치 입력 풀도 달라진다.
   revalidatePath("/member-admin");
   revalidatePath("/member-info");
   revalidatePath("/matches");
+  revalidatePath("/rift");
   return { error: null };
 }
 
@@ -171,63 +172,4 @@ export async function updateMemberAgeAction(memberId: string, raw: string): Prom
   revalidatePath("/member-admin");
   revalidatePath("/member-info");
   return { error: null };
-}
-
-export interface MasteryRefreshStatus {
-  allowed: boolean;
-  // 직렬화해 클라이언트로 넘기려고 ISO 문자열로 준다.
-  lastRefreshedAt: string | null;
-  accountCount: number;
-}
-
-/** 버튼을 누르기 전에 보여 줄 상태 — 남은 하루 제한과 갱신 대상 수. */
-export async function masteryRefreshStatusAction(): Promise<MasteryRefreshStatus> {
-  await requireAdmin();
-  const { allowed, lastRefreshedAt, accountCount } = await getMasteryRefreshAvailability(prisma);
-  return { allowed, lastRefreshedAt: lastRefreshedAt?.toISOString() ?? null, accountCount };
-}
-
-export async function refreshMasteriesAction(): Promise<{ result: MasteryRefreshResult | null; error: string | null }> {
-  await requireAdmin();
-
-  try {
-    const result = await refreshChampionMasteries(prisma, lookupRiotAccount, lookupChampionMasteries);
-    revalidatePath("/member-admin");
-    revalidatePath("/member-info");
-    revalidatePath("/matches");
-    return { result, error: null };
-  } catch (error) {
-    // 하루 제한은 일부러 던진 안내다 — 그대로 보여 준다.
-    if (error instanceof Error && error.message === REFRESH_MASTERIES_ERRORS.tooSoon) {
-      return { result: null, error: error.message };
-    }
-    console.error(error);
-    return { result: null, error: "숙련도 갱신 중 오류가 났습니다." };
-  }
-}
-
-/** 최고티어 버튼을 누르기 전에 보여 줄 상태. 모양은 숙련도 쪽과 같다. */
-export async function peakTierRefreshStatusAction(): Promise<MasteryRefreshStatus> {
-  await requireAdmin();
-  const { allowed, lastRefreshedAt, accountCount } = await getPeakTierRefreshAvailability(prisma);
-  return { allowed, lastRefreshedAt: lastRefreshedAt?.toISOString() ?? null, accountCount };
-}
-
-export async function refreshPeakTiersAction(): Promise<{ result: PeakTierRefreshResult | null; error: string | null }> {
-  await requireAdmin();
-
-  try {
-    const result = await refreshPeakTiers(prisma, lookupRiotAccount, lookupSoloRank);
-    revalidatePath("/member-admin");
-    revalidatePath("/member-info");
-    revalidatePath("/rift");
-    return { result, error: null };
-  } catch (error) {
-    // 1시간 제한은 일부러 던진 안내다 — 그대로 보여 준다.
-    if (error instanceof Error && error.message === REFRESH_PEAK_TIERS_ERRORS.tooSoon) {
-      return { result: null, error: error.message };
-    }
-    console.error(error);
-    return { result: null, error: "최고티어 갱신 중 오류가 났습니다." };
-  }
 }

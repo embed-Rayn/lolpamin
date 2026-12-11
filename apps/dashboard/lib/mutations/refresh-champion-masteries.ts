@@ -3,7 +3,6 @@ import type { LookupRiotAccount } from "@/lib/riot-api/account";
 import type { LookupChampionMasteries } from "@/lib/riot-api/mastery";
 import { withApiPuuid } from "./api-puuid";
 import { SITE_SETTING_ID } from "../queries/site-theme";
-import { REFRESH_COOLDOWN_MS } from "./refresh-riot-account-ids";
 
 export interface MasteryRefreshResult {
   // 새 목록으로 교체한 계정.
@@ -20,8 +19,11 @@ export interface MasteryRefreshResult {
 }
 
 export const REFRESH_MASTERIES_ERRORS = {
-  tooSoon: "최근 1시간 안에 이미 숙련도를 갱신했습니다. 잠시 후 다시 시도해 주세요.",
+  tooSoon: "아직 모스트 챔피언 자동 갱신 주기가 돌아오지 않았습니다.",
 } as const;
+
+// 주 2회 자동 실행(lib/riot-auto-refresh). 손으로 돌리는 버튼은 없다.
+export const MASTERY_REFRESH_INTERVAL_MS = 3.5 * 24 * 60 * 60 * 1000;
 
 const RATE_LIMIT_BACKOFF_MS = 2000;
 
@@ -40,31 +42,37 @@ export async function getMasteryRefreshAvailability(
     prisma.riotAccount.count({ where: { memberId: { not: null } } }),
   ]);
   const lastRefreshedAt = row?.masteryRefreshedAt ?? null;
-  const allowed = lastRefreshedAt === null || now.getTime() - lastRefreshedAt.getTime() >= REFRESH_COOLDOWN_MS;
+  const allowed = lastRefreshedAt === null || now.getTime() - lastRefreshedAt.getTime() >= MASTERY_REFRESH_INTERVAL_MS;
   return { allowed, lastRefreshedAt, accountCount };
 }
 
 /**
  * 회원에게 붙은 계정마다 숙련도 목록을 새로 받아 통째로 바꾼다. 외부인 계정은 화면에 나갈
  * 일이 없어 호출 한도를 쓰지 않는다. API PUUID가 없거나 복호화되지 않으면 withApiPuuid가
- * 이름#태그로 다시 받는다. 한도·시각 기록 규칙은 refreshRiotAccountIds와 같다 — 한 계정이라도
- * 갱신한 실행만 하루를 쓴다.
+ * 이름#태그로 다시 받는다. 주기·시각 기록 규칙은 refreshRiotAccountIds와 같다 — 한 계정이라도
+ * 갱신한 실행만 시각을 남긴다.
+ *
+ * `memberId`를 주면 그 회원의 계정만 받는다 — 라이엇 계정을 막 등록했을 때 쓴다. 이 실행은
+ * 주기를 보지도, 시각을 남기지도 않는다: 한 사람 몫이라 전체 배치의 차례와 상관이 없다.
  */
 export async function refreshChampionMasteries(
   prisma: PrismaClient,
   lookupByRiotId: LookupRiotAccount,
   lookup: LookupChampionMasteries,
-  deps: { now?: Date; sleep?: (ms: number) => Promise<void> } = {},
+  deps: { now?: Date; sleep?: (ms: number) => Promise<void>; memberId?: string } = {},
 ): Promise<MasteryRefreshResult> {
   const now = deps.now ?? new Date();
   const sleep = deps.sleep ?? ((ms: number) => new Promise<void>((resolve) => setTimeout(resolve, ms)));
+  const scoped = deps.memberId !== undefined;
 
-  const { allowed } = await getMasteryRefreshAvailability(prisma, now);
-  if (!allowed) throw new Error(REFRESH_MASTERIES_ERRORS.tooSoon);
+  if (!scoped) {
+    const { allowed } = await getMasteryRefreshAvailability(prisma, now);
+    if (!allowed) throw new Error(REFRESH_MASTERIES_ERRORS.tooSoon);
+  }
 
   const result: MasteryRefreshResult = { refreshed: 0, notFound: 0, failed: 0, duplicates: 0, unauthorized: false };
   const accounts = await prisma.riotAccount.findMany({
-    where: { memberId: { not: null } },
+    where: { memberId: scoped ? deps.memberId : { not: null } },
     select: { id: true, apiPuuid: true, gameName: true, tagLine: true },
     orderBy: { firstSeenAt: "asc" },
   });
@@ -107,9 +115,8 @@ export async function refreshChampionMasteries(
     result.refreshed += 1;
   }
 
-  // 한 계정도 갱신하지 못한 실행은 하루를 쓰지 않는다 — 키를 고치거나 원인을 없앤 뒤 바로
-  // 다시 돌릴 수 있어야 한다.
-  if (result.refreshed > 0) {
+  // 한 계정도 갱신하지 못한 실행은 시각을 남기지 않는다 — 다음 자동 실행이 곧바로 다시 돈다.
+  if (result.refreshed > 0 && !scoped) {
     await prisma.siteSetting.upsert({
       where: { id: SITE_SETTING_ID },
       create: { id: SITE_SETTING_ID, masteryRefreshedAt: now },

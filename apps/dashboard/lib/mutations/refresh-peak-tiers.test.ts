@@ -3,6 +3,7 @@ import { PrismaClient } from "@lolpamin/db";
 import { resetDatabase } from "@lolpamin/db/src/test-utils";
 import type { LookupResult } from "@/lib/riot-api/account";
 import type { SoloRankLookupResult } from "@/lib/riot-api/league";
+import { SITE_SETTING_ID } from "@/lib/queries/site-theme";
 import { getPeakTierRefreshAvailability, refreshPeakTiers, REFRESH_PEAK_TIERS_ERRORS } from "./refresh-peak-tiers";
 
 const databaseUrlTest = process.env.DATABASE_URL_TEST;
@@ -174,17 +175,36 @@ describe("refreshPeakTiers", () => {
     expect(await peakOf(m.id)).toBe("BRONZE_1");
   });
 
-  it("allows one run per hour", async () => {
+  it("runs once a week", async () => {
     const m = await prisma.member.create({ data: { realName: "가" } });
     await account(m.id, "p-1");
     const now = new Date("2026-10-08T12:00:00Z");
     await refreshPeakTiers(prisma, noByRiotId, rankFrom({}), { ...noSleep, now });
 
     await expect(
-      refreshPeakTiers(prisma, noByRiotId, rankFrom({}), { ...noSleep, now: new Date("2026-10-08T12:59:00Z") }),
+      refreshPeakTiers(prisma, noByRiotId, rankFrom({}), { ...noSleep, now: new Date("2026-10-15T11:59:00Z") }),
     ).rejects.toThrow(REFRESH_PEAK_TIERS_ERRORS.tooSoon);
 
-    const later = await getPeakTierRefreshAvailability(prisma, new Date("2026-10-08T13:00:00Z"));
+    const later = await getPeakTierRefreshAvailability(prisma, new Date("2026-10-15T12:00:00Z"));
     expect(later).toEqual({ allowed: true, lastRefreshedAt: now, accountCount: 1 });
+  });
+
+  it("raises one member on demand, ignoring the interval and leaving no timestamp", async () => {
+    const a = await prisma.member.create({ data: { realName: "가" } });
+    const b = await prisma.member.create({ data: { realName: "나" } });
+    await account(a.id, "p-a");
+    await account(b.id, "p-b");
+    const now = new Date("2026-10-08T12:00:00Z");
+    await prisma.siteSetting.create({ data: { id: SITE_SETTING_ID, tierRefreshedAt: now } });
+    const rank = rankFrom({ "p-a": { ok: true, tier: "GOLD_1" }, "p-b": { ok: true, tier: "GOLD_1" } });
+
+    const result = await refreshPeakTiers(prisma, noByRiotId, rank, { ...noSleep, now, memberId: a.id });
+
+    expect(result.raised).toBe(1);
+    expect(rank).toHaveBeenCalledTimes(1);
+    expect(await peakOf(a.id)).toBe("GOLD_1");
+    expect(await peakOf(b.id)).toBe("UNRANKED");
+    const row = await prisma.siteSetting.findUniqueOrThrow({ where: { id: SITE_SETTING_ID } });
+    expect(row.tierRefreshedAt).toEqual(now);
   });
 });
