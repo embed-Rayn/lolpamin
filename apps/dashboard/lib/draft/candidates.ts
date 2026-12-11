@@ -1,4 +1,4 @@
-import type { Lane } from "@lolpamin/db";
+import type { Lane, MemberTier } from "@lolpamin/db";
 import { DRAFT_LANES, type DraftSide, type DraftState, type MasteryEntry } from "@lolpamin/core";
 import type { DraftPoolMember } from "@/lib/queries/draft-pool";
 
@@ -19,6 +19,8 @@ export interface Candidate {
   mmr: number;
   wins: number | null;
   losses: number | null;
+  // 게스트는 티어를 받지 않는다 — null.
+  tier: MemberTier | null;
   mainLane: Lane | null;
   subLane: Lane | null;
   riotId: string | null;
@@ -57,6 +59,7 @@ export function buildCandidates(pool: DraftPoolMember[], participantIds: string[
       mmr: m.mmr,
       wins: m.wins,
       losses: m.losses,
+      tier: m.tier,
       mainLane: m.mainLane,
       subLane: m.subLane,
       riotId: m.riotId,
@@ -70,6 +73,7 @@ export function buildCandidates(pool: DraftPoolMember[], participantIds: string[
     mmr: g.mmr,
     wins: null,
     losses: null,
+    tier: null,
     mainLane: g.mainLane,
     subLane: g.subLane,
     riotId: null,

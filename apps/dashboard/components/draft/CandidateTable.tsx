@@ -2,12 +2,12 @@
 
 import { useEffect, useState } from "react";
 import type { Lane } from "@lolpamin/db";
-import { isCaptain, LANE_OPTIONS, laneLabel, seatOf, type DraftSide, type DraftState } from "@lolpamin/core";
+import { isCaptain, LANE_OPTIONS, laneLabel, seatOf, tierLabel, tierScore, type DraftSide, type DraftState } from "@lolpamin/core";
 import type { Candidate, Guest } from "@/lib/draft/candidates";
 import { setDragPayload } from "./dnd";
 import { MasteryChampionStrip } from "@/components/MasteryChampionStrip";
 
-const GRID = "grid grid-cols-[28px_120px_1.2fr_336px_40px_40px_56px_56px_56px_64px_150px] items-center gap-2";
+const GRID = "grid grid-cols-[28px_120px_1.2fr_336px_40px_40px_56px_52px_56px_56px_64px_150px] items-center gap-2";
 
 // 게스트 MMR 입력칸은 자기 텍스트를 따로 들고 있다가 blur/Enter에만 onCommit을 부른다.
 // 매 타이핑마다 커밋하면 정렬이 바뀌어 행이 튀고 포커스를 잃는다.
@@ -88,6 +88,7 @@ export function CandidateTable({
         <span className="text-right">승</span>
         <span className="text-right">패</span>
         <span className="text-right">MMR</span>
+        <span>현재티어</span>
         <span>주라인</span>
         <span>부라인</span>
         <span>팀</span>
@@ -121,6 +122,11 @@ export function CandidateTable({
               <GuestMmrInput key={c.name} mmr={c.mmr} onCommit={(value) => onGuestChange(c.name, { mmr: value })} />
             ) : (
               <span className="text-right font-mono font-bold">{c.mmr}</span>
+            )}
+            {c.tier === null ? (
+              <span className="text-ghost">—</span>
+            ) : (
+              <span className={tierScore(c.tier) === 0 ? "text-ghost" : ""}>{tierLabel(c.tier)}</span>
             )}
             {c.isGuest ? (
               <LaneSelect value={c.mainLane} onChange={(lane) => onGuestChange(c.name, { mainLane: lane })} />
