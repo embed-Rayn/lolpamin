@@ -34,6 +34,8 @@ export interface MemberAdminRow {
   lastActiveDate: string;
   daysSinceActive: number;
   note: string | null;
+  // For the delete confirm: the game records deleteMember removes with the member.
+  gameCount: number;
 }
 
 type SortableRow = MemberAdminRow & { activeAt: number };
@@ -73,9 +75,7 @@ function compareRows(a: SortableRow, b: SortableRow, sort: MemberAdminSort, sign
 }
 
 /**
- * /member-admin의 행. 활성 회원(묘비 제외)만. 모스트는 회원에게 붙은 모든 라이엇 계정의
- * 숙련도를 합산한 상위 3개다 — 흡수는 RiotAccount.memberId를 생존자로 옮기므로 묘비를 따로
- * 볼 필요가 없다. 활동일은 getInactiveMembers와 같은 계산(lastActiveAt ?? createdAt에서
+ * /member-admin의 행. 모스트는 회원에게 붙은 모든 라이엇 계정의 숙련도를 합산한 상위 3개다. 활동일은 getInactiveMembers와 같은 계산(lastActiveAt ?? createdAt에서
  * 지금까지 내림한 일수)이다.
  */
 export async function getMemberAdminRows(
@@ -86,6 +86,7 @@ export async function getMemberAdminRows(
 ): Promise<MemberAdminRow[]> {
   const members = await prisma.member.findMany({
     include: {
+      _count: { select: { participants: true } },
       riotAccounts: {
         select: {
           id: true,
@@ -116,6 +117,7 @@ export async function getMemberAdminRows(
       lastActiveDate: toLocalDate(activeAt),
       daysSinceActive: Math.floor((now.getTime() - activeAt.getTime()) / DAY_MS),
       note: m.note,
+      gameCount: m._count.participants,
       activeAt: activeAt.getTime(),
     };
   });

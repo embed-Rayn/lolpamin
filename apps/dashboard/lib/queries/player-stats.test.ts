@@ -37,13 +37,13 @@ interface Seat {
 // Writes the rows directly: the MMR path is not what these tests are about.
 async function game(
   seats: Seat[],
-  opts: { winner?: "BLUE" | "RED"; mode?: "RIFT" | "ARAM"; cancelled?: boolean; createdAt?: Date } = {},
+  opts: { winner?: "BLUE" | "RED"; mode?: "RIFT" | "ARAM"; cancelled?: boolean; createdAt?: Date; playedAt?: Date } = {},
 ) {
   seq += 1;
   const withPuuid = seats.map((s) => ({ ...s, puuid: s.puuid === undefined ? `p-${seq}-${s.memberId}` : s.puuid }));
   return prisma.gameResult.create({
     data: {
-      playedAt: new Date("2026-09-01T12:00:00Z"),
+      playedAt: opts.playedAt ?? new Date("2026-09-01T12:00:00Z"),
       winner: opts.winner ?? "BLUE",
       mode: opts.mode ?? "RIFT",
       createdAt: opts.createdAt,
@@ -97,10 +97,12 @@ async function game(
 }
 
 describe("parsePlayerStatsPeriod", () => {
-  it("defaults to season", () => {
-    expect(parsePlayerStatsPeriod(undefined)).toBe("season");
-    expect(parsePlayerStatsPeriod("bogus")).toBe("season");
+  it("defaults to this year", () => {
+    expect(parsePlayerStatsPeriod(undefined)).toBe("year");
+    expect(parsePlayerStatsPeriod("bogus")).toBe("year");
+    expect(parsePlayerStatsPeriod("season")).toBe("season");
     expect(parsePlayerStatsPeriod("all")).toBe("all");
+    expect(parsePlayerStatsPeriod("year")).toBe("year");
   });
 });
 
@@ -116,6 +118,21 @@ describe("getPlayerStats", () => {
     expect(rows.map((r) => r.name)).toEqual(["가가", "나나", "다다"]);
     expect(rows.find((r) => r.id === a.id)!.stats.total).toBeNull();
     expect(rows.find((r) => r.id === b.id)!.stats.total?.games).toBe(1);
+  });
+
+  // Stats are not records: a tournament game still shows up, even under the season baseline.
+  it("counts internal and tournament games alike for season", async () => {
+    const m = await member("가가");
+    await game([{ memberId: m.id }]);
+    const t = await game([{ memberId: m.id }]);
+    await prisma.gameResult.update({
+      where: { id: t.id },
+      data: { kind: "TOURNAMENT", blueTeamSlot: 1, redTeamSlot: 2 },
+    });
+
+    const rows = await getPlayerStats(prisma, "season");
+
+    expect(rows[0].stats.total?.games).toBe(2);
   });
 
   it("decides the win from the participant's team", async () => {
@@ -167,5 +184,17 @@ describe("getPlayerStats", () => {
 
     expect((await getPlayerStats(prisma, "season"))[0].stats.total?.games).toBe(1);
     expect((await getPlayerStats(prisma, "all"))[0].stats.total?.games).toBe(2);
+  });
+
+  it("counts games played this Seoul year for year, across a reset", async () => {
+    const m = await member("가가");
+    await game([{ memberId: m.id }], { playedAt: new Date("2025-12-31T14:00:00Z"), createdAt: new Date("2025-12-31T14:00:00Z") }); // 2025-12-31 23:00 KST
+    await game([{ memberId: m.id }], { playedAt: new Date("2025-12-31T15:30:00Z"), createdAt: new Date("2025-12-31T15:30:00Z") }); // 2026-01-01 00:30 KST
+    await game([{ memberId: m.id }], { playedAt: new Date("2026-09-28T13:00:00Z"), createdAt: new Date("2026-09-28T13:00:00Z") });
+    await prisma.ratingReset.create({ data: { kind: "SOFT", resetAt: new Date("2026-09-30T15:18:00Z"), memberCount: 1 } });
+
+    const now = new Date("2026-10-01T03:00:00Z");
+    expect((await getPlayerStats(prisma, "year", now))[0].stats.total?.games).toBe(2);
+    expect((await getPlayerStats(prisma, "season", now))[0].stats.total).toBeNull();
   });
 });

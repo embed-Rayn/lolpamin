@@ -1,18 +1,35 @@
 import type { PrismaClient } from "@lolpamin/db";
-import { aggregatePlayerStats, getDisplayName, type PlayerGameRow, type PlayerStats } from "@lolpamin/core";
-import { getCountedGameFilter, type CountedGameFilter } from "./counted-games";
+import { aggregatePlayerStats, getDisplayName, type PlayerGameRow, type PlayerStats, seoulYearRange } from "@lolpamin/core";
+import type { Prisma } from "@lolpamin/db";
+import { getBaselineGameFilter } from "./counted-games";
 
-// season = since the latest rating reset (same baseline as /rift); all = every live game.
-export type PlayerStatsPeriod = "season" | "all";
+// year = games played this Seoul calendar year (by playedAt, across resets); season = since
+// the latest rating reset (same baseline as /rift, but tournament games count: stats are not records); all = every live game.
+export type PlayerStatsPeriod = "year" | "season" | "all";
 
 export function parsePlayerStatsPeriod(value: string | undefined): PlayerStatsPeriod {
-  return value === "all" ? "all" : "season";
+  // This year is the default: right after a reset the season is empty.
+  return value === "all" || value === "season" ? value : "year";
 }
 
 export interface PlayerStatsMember {
   id: string;
   name: string;
   stats: PlayerStats;
+}
+
+// Period → GameResult filter, shared with /champion-stats so the two screens count the same games.
+export async function playerStatsGameFilter(
+  prisma: PrismaClient,
+  period: PlayerStatsPeriod,
+  now: Date,
+): Promise<Prisma.GameResultWhereInput> {
+  if (period === "season") return getBaselineGameFilter(prisma);
+  if (period === "year") {
+    const { start, end } = seoulYearRange(now);
+    return { cancelledAt: null, playedAt: { gte: start, lt: end } };
+  }
+  return { cancelledAt: null };
 }
 
 /**
@@ -22,9 +39,9 @@ export interface PlayerStatsMember {
 export async function getPlayerStats(
   prisma: PrismaClient,
   period: PlayerStatsPeriod,
+  now: Date = new Date(),
 ): Promise<PlayerStatsMember[]> {
-  const gameFilter: CountedGameFilter =
-    period === "season" ? await getCountedGameFilter(prisma) : { cancelledAt: null };
+  const gameFilter = await playerStatsGameFilter(prisma, period, now);
 
   const [members, participations] = await Promise.all([
     prisma.member.findMany({

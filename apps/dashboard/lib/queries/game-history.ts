@@ -1,5 +1,6 @@
 import { prisma } from "@/lib/prisma";
-import type { GameMode } from "@lolpamin/db";
+import type { GameKind, GameMode } from "@lolpamin/db";
+import { defaultTournamentTeamName, gameDayRange } from "@lolpamin/core";
 import type { GameDetail } from "@/lib/game-detail/types";
 
 export interface GameHistoryPlayer {
@@ -12,6 +13,9 @@ export interface GameHistoryPlayer {
 export interface GameHistoryRow {
   id: string;
   mode: GameMode;
+  kind: GameKind;
+  // 대회·스크림 판의 팀 이름. 내전은 null.
+  teamLabels: { blue: string; red: string } | null;
   playedAt: Date;
   winner: "BLUE" | "RED";
   createdByLabel: string;
@@ -46,6 +50,8 @@ export function parseGameHistoryPage(value: string | undefined): number {
 export interface GameHistoryPage {
   rows: GameHistoryRow[];
   mode: GameHistoryMode;
+  // 서울 날짜 "YYYY-MM-DD" 하나로 좁힌 경우. null은 모든 날짜.
+  date: string | null;
   // 요청한 쪽이 범위를 벗어나면 마지막 쪽으로 당긴 값. 링크를 만들 때 이 값을 써야 한다.
   page: number;
   pageCount: number;
@@ -68,10 +74,18 @@ function playerName(m: {
 }
 
 export async function getGameHistory(
-  options: { mode?: GameHistoryMode; page?: number } = {},
+  options: { mode?: GameHistoryMode; page?: number; date?: string | null; kinds?: GameKind[] } = {},
 ): Promise<GameHistoryPage> {
   const mode = options.mode ?? "all";
-  const where = mode === "all" ? {} : { mode };
+  const date = options.date ?? null;
+  // 날짜는 경기한 날(playedAt)의 게임일(서울 새벽 6시 경계)이다 — /match-calendar가 칸을 나누는 기준과 같아야
+  // 칸을 눌러 온 사람이 같은 판들을 본다.
+  const day = date === null ? null : gameDayRange(date);
+  const where = {
+    ...(mode === "all" ? {} : { mode }),
+    ...(options.kinds === undefined ? {} : { kind: { in: options.kinds } }),
+    ...(day === null ? {} : { playedAt: { gte: day.start, lt: day.end } }),
+  };
 
   const [totalCount, liveCount, latestLive] = await Promise.all([
     prisma.gameResult.count({ where }),
@@ -81,7 +95,8 @@ export async function getGameHistory(
     // 놓치는 일은 없어야 하므로 두 모드를 모두 본다.
     prisma.gameResult.groupBy({
       by: ["mode"],
-      where: { cancelledAt: null },
+      // 대회·스크림은 MMR 사슬 밖이라 「가장 최근 판」 후보가 아니다.
+      where: { cancelledAt: null, kind: "INTERNAL" },
       _max: { createdAt: true },
     }),
   ]);
@@ -119,6 +134,11 @@ export async function getGameHistory(
       .filter((g) => g._max.createdAt !== null)
       .map((g) => `${g.mode}:${g._max.createdAt!.getTime()}`),
   );
+
+  const teams = await prisma.tournamentTeam.findMany();
+  const teamNameBySlot = new Map(teams.map((t) => [t.slot, t.name]));
+  const teamName = (slot: number | null) =>
+    slot === null ? "-" : (teamNameBySlot.get(slot) ?? defaultTournamentTeamName(slot));
 
   const adminIds = [
     ...new Set(
@@ -169,7 +189,8 @@ export async function getGameHistory(
                   ? {
                       name: playerName(participant.member),
                       mmrBefore: participant.mmrBefore,
-                      mmrAfter: participant.mmrAfter,
+                      // Only internal games move ratings; null hides the delta on the board.
+                      mmrAfter: game.kind === "INTERNAL" ? participant.mmrAfter : null,
                     }
                   : null,
               };
@@ -179,18 +200,24 @@ export async function getGameHistory(
     return {
       id: game.id,
       mode: game.mode,
+      kind: game.kind,
+      teamLabels:
+        game.kind === "INTERNAL"
+          ? null
+          : { blue: teamName(game.blueTeamSlot), red: teamName(game.redTeamSlot) },
       playedAt: game.playedAt,
       winner: game.winner as "BLUE" | "RED",
       createdByLabel: adminLabel(game.createdById),
       cancelledByLabel: game.cancelledAt === null ? null : adminLabel(game.cancelledById),
       isCancelled: game.cancelledAt !== null,
       canCancel:
-        game.cancelledAt === null && latestLiveKey.has(`${game.mode}:${game.createdAt.getTime()}`),
+        game.cancelledAt === null &&
+        (game.kind !== "INTERNAL" || latestLiveKey.has(`${game.mode}:${game.createdAt.getTime()}`)),
       winners: players.filter((p) => isWinner(p.team)).map(({ team: _team, ...rest }) => rest),
       losers: players.filter((p) => !isWinner(p.team)).map(({ team: _team, ...rest }) => rest),
       detail,
     };
   });
 
-  return { rows, mode, page, pageCount, totalCount, liveCount };
+  return { rows, mode, date, page, pageCount, totalCount, liveCount };
 }

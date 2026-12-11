@@ -78,7 +78,7 @@ enum GameMode {
 // discordUserId가 비어 있는 행은 새로 생기지 않는다 — 컬럼이 nullable인 것은 과거
 // 데이터 때문이지 "디코 없는 회원"을 허용해서가 아니다.
 model Member {
-  id                 String   @id @default(uuid())
+  id                 String     @id @default(uuid())
   realName           String?
   age                Int?
   riotId             String?
@@ -94,15 +94,15 @@ model Member {
   // 회원 정보 페이지의 주라인·부라인. 운영자가 손으로 고른다. null은 「아직 모름」.
   mainLane           Lane?
   subLane            Lane?
-  discordUserId      String?  @unique
+  discordUserId      String?    @unique
   discordHandle      String?
   discordDisplayName String?
   discordJoinedAt    DateTime?
-  mmr                Int      @default(1000)
-  aramMmr            Int      @default(1000)
+  mmr                Int        @default(1000)
+  aramMmr            Int        @default(1000)
   lastActiveAt       DateTime?
-  createdAt          DateTime @default(now())
-  updatedAt          DateTime @updatedAt
+  createdAt          DateTime   @default(now())
+  updatedAt          DateTime   @updatedAt
 
   participants GameParticipant[]
   riotAccounts RiotAccount[]
@@ -113,7 +113,13 @@ model GameResult {
   playedAt  DateTime
   winner    Team
   mode      GameMode @default(RIFT)
+  kind      GameKind @default(INTERNAL)
   createdAt DateTime @default(now())
+
+  // Tournament team slots (TournamentTeam.slot) for the blue/red side. No FK: slots
+  // have default names, so no TournamentTeam rows need to exist.
+  blueTeamSlot Int?
+  redTeamSlot  Int?
 
   // 같은 리플레이의 재업로드를 막는다. 정렬한 PUUID 10개 + gameLength의 SHA-256.
   // 파일명에 의존하지 않으므로 이름을 바꿔 올려도 같은 값이 나온다. 손으로 입력한 경기는 null이다.
@@ -133,6 +139,30 @@ model GameResult {
 
   // 되돌리기 대상은 "살아 있는 것 중 가장 나중에 입력된 것"이라 이 순서로 찾는다.
   @@index([cancelledAt, createdAt])
+  @@index([kind, cancelledAt])
+}
+
+enum GameKind {
+  INTERNAL
+  TOURNAMENT
+  SCRIM
+}
+
+// Tournament team display names, keyed by slot. Slots are fixed and have default names,
+// so a row exists only once an admin renames a team (hence no FK from GameResult).
+model TournamentTeam {
+  slot        Int      @id
+  name        String
+  updatedAt   DateTime @updatedAt
+  updatedById String?
+}
+
+model TournamentImage {
+  id        String   @id @default(cuid())
+  position  Int
+  bytes     Bytes
+  type      String
+  createdAt DateTime @default(now())
 }
 
 model GameParticipant {
@@ -148,7 +178,7 @@ model GameParticipant {
   // 이 회원이 이 경기를 뛴 라이엇 계정. 상세 화면이 ReplayPlayerStat.puuid로 이 행을 찾아
   // 회원명과 그 판의 MMR 변화를 붙인다. 읽는 시점의 RiotAccount를 보지 않는 이유는 나중에
   // 계정 주인을 바꿔도 과거 경기의 표시가 변하지 않아야 해서다. 손으로 입력한 경기는 null.
-  replayPuuid  String?
+  replayPuuid String?
 
   @@unique([gameResultId, memberId])
 }
@@ -256,11 +286,11 @@ model RatingReset {
 // MMR 계산식의 조정 가능한 부분. 행은 하나뿐이고 id는 SINGLETON_ID로 고정된다 —
 // 설정에 이력이 필요 없고, 여러 행이 생기면 "어느 것이 진짜인지" 문제가 생긴다.
 model MmrSetting {
-  id        String   @id
-  k         Int      @default(40)
-  winPoint  Int      @default(3)
-  lossPoint Int      @default(1)
-  updatedAt DateTime @updatedAt
+  id          String   @id
+  k           Int      @default(40)
+  winPoint    Int      @default(3)
+  lossPoint   Int      @default(1)
+  updatedAt   DateTime @updatedAt
   // 마지막으로 바꾼 운영진. Admin.createdById와 같은 이유로 외래키를 걸지 않는다.
   updatedById String?
 }
@@ -327,9 +357,9 @@ model ChampionMastery {
   riotAccountId String
   riotAccount   RiotAccount @relation(fields: [riotAccountId], references: [id], onDelete: Cascade)
   // Data Dragon champion.json의 숫자 "key".
-  championId Int
-  level      Int
-  points     Int
+  championId    Int
+  level         Int
+  points        Int
 
   @@id([riotAccountId, championId])
 }
@@ -337,21 +367,24 @@ model ChampionMastery {
 // 사이트 전체에 적용되는 스킨 등 운영 설정. 한 행(id = "default")만 쓴다 — MmrSetting과
 // 같은 싱글턴 패턴. 스킨은 관리자가 /admins에서 고르고 모든 방문자에게 같은 것이 보인다.
 model SiteSetting {
-  id          String   @id
-  theme       String   @default("clean")
+  id                 String    @id
+  theme              String    @default("clean")
   // 로고·이름. 전부 null 허용 — null이면 기본값(게임패드 아이콘, "롤파민",
   // "함께라서 더 즐거운 게임")을 쓴다. lib/queries/branding.ts가 이 기본값 적용을 맡는다.
   // 홈 배너는 여러 장이라 HomeBanner 테이블에 따로 있다.
-  logoSvg               String?
-  siteName              String?
-  siteTagline           String?
+  logoSvg            String?
+  siteName           String?
+  siteTagline        String?
   // PUUID로 Riot ID를 되읽은 마지막 시각. 그 배치를 하루 한 번으로 묶는 근거다 —
   // 브라우저가 아니라 여기 있어야 관리자가 여럿이어도 같은 한도를 본다.
-  riotIdRefreshedAt DateTime?
+  riotIdRefreshedAt  DateTime?
   // 챔피언 숙련도를 마지막으로 받아 온 시각. riotIdRefreshedAt과 같은 이유로 DB에 둔다.
   masteryRefreshedAt DateTime?
-  updatedAt   DateTime @updatedAt
-  updatedById String?
+  // 현재 솔로랭크로 최고티어를 마지막으로 올려 본 시각. 같은 이유로 DB에 둔다.
+  tierRefreshedAt    DateTime?
+  tournamentEnabled  Boolean   @default(false)
+  updatedAt          DateTime  @updatedAt
+  updatedById        String?
 }
 
 enum BannerVariant {
@@ -371,4 +404,82 @@ model HomeBanner {
   updatedById String?
 
   @@id([variant, slot])
+}
+
+// 이벤트 게시판 글. revealedAt은 "이 시각부터 공개"다 — null이면 추후 공개(HIDDEN) 사진은
+// 관리자에게만 보이고, 미래 시각이면 예약 공개(그때까지 방문자에게 카운트다운과 revealLabel),
+// 지난 시각이면 공개. 공개/숨기기는 글 단위로 한 번에 적용된다.
+model EventPost {
+  id               String       @id @default(cuid())
+  title            String
+  body             String       @default("")
+  revealedAt       DateTime?
+  revealLabel      String?
+  // 이벤트일 = 홍보 만료일. UTC 자정으로 저장한 달력 날짜(서울 기준). 그날이 끝날 때까지
+  // 목록 위에 강조하고 사이드바 배지에 센다. null이면 일반 공지.
+  eventDate        DateTime?
+  // 목록 썸네일로 쓸 사진. null이면 자동 규칙(pickEventThumbnailId).
+  thumbnailImageId String?      @unique
+  thumbnailImage   EventImage?  @relation("EventPostThumbnail", fields: [thumbnailImageId], references: [id], onDelete: SetNull)
+  createdAt        DateTime     @default(now())
+  updatedAt        DateTime     @updatedAt
+  createdById      String?
+  updatedById      String?
+  images           EventImage[] @relation("EventPostImages")
+}
+
+enum EventImageKind {
+  MAIN
+  HIDDEN
+}
+
+// 이벤트 글의 사진. 행은 고치지 않는다 — 교체는 삭제 + 추가라 id(= URL)가 곧 버전이다.
+// position은 같은 글·같은 kind 안의 순서이며 빈 번호가 있어도 된다.
+model EventImage {
+  id          String         @id @default(cuid())
+  postId      String
+  post        EventPost      @relation("EventPostImages", fields: [postId], references: [id], onDelete: Cascade)
+  thumbnailOf EventPost?     @relation("EventPostThumbnail")
+  kind        EventImageKind
+  position    Int
+  bytes       Bytes
+  type        String
+  createdAt   DateTime       @default(now())
+
+  @@index([postId])
+}
+
+// 운영진 회의록. 읽기까지 관리자 전용.
+// version은 저장 충돌 검사의 기준이다 — 수정 폼이 연 시점의 값을 보내고, 다르면 거부한다.
+// updatedAt이 아닌 이유: 밀리초 단위라 같은 밀리초 안의 두 저장을 구별하지 못한다.
+model MeetingNote {
+  id          String             @id @default(cuid())
+  title       String
+  // 회의한 날(UTC 자정으로 저장한 달력 날짜). 정리해서 나중에 올리는 일이 많아 작성일과 따로 둔다.
+  meetingDate DateTime
+  body        String             @default("")
+  createdAt   DateTime           @default(now())
+  updatedAt   DateTime           @updatedAt
+  version     Int                @default(0)
+  // Admin.id. FK가 아니다 — 관리자가 삭제돼도 글은 남고 "삭제된 관리자"로 표시한다.
+  createdById String?
+  updatedById String?
+  images      MeetingNoteImage[]
+
+  @@index([meetingDate])
+}
+
+// 회의록 본문에 들어간 이미지. noteId가 null이면 아직 저장하지 않은 글에 올린 이미지다 —
+// 글 저장 시 본문이 참조하면 붙고, 24시간 넘게 아무 글에도 붙지 않으면 지운다.
+// 행은 고치지 않는다: 교체는 삭제 + 추가다.
+model MeetingNoteImage {
+  id          String       @id @default(cuid())
+  noteId      String?
+  note        MeetingNote? @relation(fields: [noteId], references: [id], onDelete: Cascade)
+  bytes       Bytes
+  type        String
+  createdAt   DateTime     @default(now())
+  createdById String?
+
+  @@index([noteId])
 }

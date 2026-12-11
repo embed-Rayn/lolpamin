@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { topMasteries } from "./mastery";
+import { formatMasteryPoints, topMasteries } from "./mastery";
 
 describe("topMasteries", () => {
   it("sums points across accounts and keeps the highest level", () => {
@@ -46,5 +46,24 @@ describe("topMasteries", () => {
   it("returns fewer than n, or none, when there is not enough data", () => {
     expect(topMasteries([])).toEqual([]);
     expect(topMasteries([{ championId: 1, level: 2, points: 3 }])).toHaveLength(1);
+  });
+});
+
+describe("formatMasteryPoints", () => {
+  it("keeps numbers under a thousand whole", () => {
+    expect(formatMasteryPoints(0)).toBe("0");
+    expect(formatMasteryPoints(999)).toBe("999");
+  });
+
+  it("rounds to whole thousands as k", () => {
+    expect(formatMasteryPoints(1000)).toBe("1k");
+    expect(formatMasteryPoints(73_400)).toBe("73k");
+    expect(formatMasteryPoints(73_500)).toBe("74k");
+    expect(formatMasteryPoints(999_400)).toBe("999k");
+  });
+
+  it("switches to M with one decimal once k would reach a thousand", () => {
+    expect(formatMasteryPoints(999_500)).toBe("1M");
+    expect(formatMasteryPoints(1_234_567)).toBe("1.2M");
   });
 });

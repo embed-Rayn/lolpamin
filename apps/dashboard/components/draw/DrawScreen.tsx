@@ -13,6 +13,7 @@ import {
   type DrawState,
 } from "@lolpamin/core";
 import type { LinkedMemberOption } from "@/lib/queries/linked-members";
+import type { BgmTrack } from "@/lib/draw/bgm";
 import { toMemberCandidates, toNumberCandidates } from "@/lib/draw/candidates";
 import { secureNextIndex } from "@/lib/draw/random";
 import { clampSpeed } from "@/lib/draw/speed";
@@ -46,12 +47,19 @@ function readStoredSpeed(): number | null {
 export function DrawScreen({
   pool,
   variant,
+  bgmTracks,
+  emptyPoolHint,
 }: {
-  pool: LinkedMemberOption[];
+  // Only id and name are read here; the offline build passes bare { id, name } rows.
+  pool: Pick<LinkedMemberOption, "id" | "name">[];
   variant: "cannon" | "plinko";
+  bgmTracks?: BgmTrack[];
+  emptyPoolHint?: string;
 }) {
   const [source, setSource] = useState<CandidateSource>("members");
-  const [selectedIds, setSelectedIds] = useState<Set<string>>(new Set(pool.map((m) => m.id)));
+  // Nobody is ticked at first: a draw is for the people present today, picked by hand or by
+  // pasting the recruit post into the search box — not the whole roster.
+  const [selectedIds, setSelectedIds] = useState<Set<string>>(new Set());
   const [manual, setManual] = useState<DrawCandidate[]>([]);
   const [range, setRange] = useState({ min: 1, max: 10 });
   // null means "not started yet" — the pool is still derived live from the setup
@@ -180,6 +188,7 @@ export function DrawScreen({
           range={range}
           onRangeChange={setRange}
           locked={locked}
+          emptyPoolHint={emptyPoolHint}
         />
 
         {variant === "cannon" ? (
@@ -200,7 +209,7 @@ export function DrawScreen({
             speed={speed}
             onSpeedChange={setSpeed}
           />
-          <BgmPlayer />
+          <BgmPlayer fixedTracks={bgmTracks} />
           <div className="ml-auto whitespace-nowrap font-mono text-[13px] text-muted">
             {teamMode
               ? `${variant === "cannon" ? "발사" : "통과"} ${drawn.length} / 전체 ${active.candidates.length}`

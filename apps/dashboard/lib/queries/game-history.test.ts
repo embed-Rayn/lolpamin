@@ -44,9 +44,10 @@ async function playGame(
   winner: "BLUE" | "RED",
   createdById: string | null = null,
   mode: "RIFT" | "ARAM" = "RIFT",
+  playedAt: Date = new Date("2026-09-01T12:00:00Z"),
 ) {
   return saveGameResult(prisma, {
-    playedAt: new Date("2026-09-01T12:00:00Z"),
+    playedAt,
     blueMemberIds: blue.map((m) => m.id),
     redMemberIds: red.map((m) => m.id),
     winner,
@@ -219,6 +220,34 @@ describe("getGameHistory mode filter", () => {
     expect(riftOnly.rows.filter((r) => r.canCancel).map((r) => r.id)).toEqual([latestRift.gameResultId]);
   });
 
+  it("narrows to one game day on request, together with the mode", async () => {
+    const blue = await createLinkedMember("블루", 1000);
+    const red = await createLinkedMember("레드", 1000);
+    // 2026-10-05 00:30 Seoul — past midnight, still the 4th's game day
+    const lateNight = await playGame([blue], [red], "BLUE", null, "RIFT", new Date("2026-10-04T15:30:00Z"));
+    const sameDayAram = await playGame([blue], [red], "RED", null, "ARAM", new Date("2026-10-04T10:00:00Z"));
+    await playGame([blue], [red], "BLUE", null, "RIFT", new Date("2026-10-03T20:30:00Z")); // 05:30 on the 4th: the 3rd
+    await playGame([blue], [red], "BLUE", null, "RIFT", new Date("2026-10-04T21:00:00Z")); // 06:00 on the 5th: the 5th
+
+    const day = await getGameHistory({ date: "2026-10-04" });
+    expect(day.rows.map((r) => r.id).sort()).toEqual([lateNight.gameResultId, sameDayAram.gameResultId].sort());
+    expect(day).toMatchObject({ date: "2026-10-04", totalCount: 2, liveCount: 2 });
+
+    const dayRift = await getGameHistory({ date: "2026-10-04", mode: "RIFT" });
+    expect(dayRift.rows.map((r) => r.id)).toEqual([lateNight.gameResultId]);
+  });
+
+  it("keeps the cancellable flag on each mode's latest game even under a date filter", async () => {
+    const blue = await createLinkedMember("블루", 1000);
+    const red = await createLinkedMember("레드", 1000);
+    const older = await playGame([blue], [red], "BLUE", null, "RIFT", new Date("2026-10-04T10:00:00Z"));
+    await playGame([blue], [red], "BLUE", null, "RIFT", new Date("2026-10-05T10:00:00Z"));
+
+    const [row] = (await getGameHistory({ date: "2026-10-04" })).rows;
+    expect(row.id).toBe(older.gameResultId);
+    expect(row.canCancel).toBe(false);
+  });
+
   it("parses the mode and page from the URL leniently", () => {
     expect(parseGameHistoryMode(undefined)).toBe("all");
     expect(parseGameHistoryMode("RIFT")).toBe("RIFT");
@@ -350,5 +379,101 @@ describe("getGameHistory replay detail", () => {
     const [row] = (await getGameHistory()).rows;
     const half = row.detail!.players.find((p) => p.puuid === "p-half")!;
     expect(half.member?.name).toBe("뛴사람");
+  });
+});
+
+describe("getGameHistory with tournament games", () => {
+  async function seed() {
+    const blue = await createLinkedMember("블루", 1000);
+    const red = await createLinkedMember("레드", 1000);
+    const a = await playGame([blue], [red], "BLUE");
+    const t = await prisma.gameResult.create({
+      data: {
+        playedAt: new Date("2026-09-02T12:00:00Z"),
+        winner: "BLUE",
+        mode: "RIFT",
+        kind: "TOURNAMENT",
+        blueTeamSlot: 1,
+        redTeamSlot: 2,
+        participants: {
+          create: [
+            { memberId: blue.id, team: "BLUE", mmrBefore: 1000, mmrAfter: 1000 },
+            { memberId: red.id, team: "RED", mmrBefore: 1000, mmrAfter: 1000 },
+          ],
+        },
+      },
+    });
+    await prisma.tournamentTeam.create({ data: { slot: 2, name: "불꽃" } });
+    return { a, t };
+  }
+
+  it("keeps both the internal and the tournament game cancellable and labels the teams", async () => {
+    const { a, t } = await seed();
+    const { rows } = await getGameHistory();
+    const rowA = rows.find((r) => r.id === a.gameResultId)!;
+    const rowT = rows.find((r) => r.id === t.id)!;
+    expect(rowA.canCancel).toBe(true);
+    expect(rowA.kind).toBe("INTERNAL");
+    expect(rowA.teamLabels).toBeNull();
+    expect(rowT.canCancel).toBe(true);
+    expect(rowT.kind).toBe("TOURNAMENT");
+    expect(rowT.teamLabels).toEqual({ blue: "1팀", red: "불꽃" });
+  });
+
+  it("hides the MMR change on the detail board of non-internal games only", async () => {
+    const { a, t } = await seed();
+    const stat = (puuid: string, team: "BLUE" | "RED") => ({
+      puuid,
+      gameName: puuid,
+      tagLine: "KR1",
+      team,
+      position: "TOP",
+      champion: "Aatrox",
+      level: 18,
+      kills: 1,
+      deaths: 1,
+      assists: 1,
+      cs: 100,
+      spell1: 4,
+      spell2: 14,
+      keystone: 8010,
+      subStyle: 8000,
+      items: [],
+      damageDealt: 1,
+      damageTaken: 1,
+      controlWards: 0,
+      wardsPlaced: 0,
+      wardsKilled: 0,
+      gold: 1,
+      baronKills: 0,
+      dragonKills: 0,
+      heraldKills: 0,
+      hordeKills: 0,
+      atakhanKills: 0,
+      turretKills: 0,
+      inhibitorKills: 0,
+    });
+    for (const id of [a.gameResultId, t.id]) {
+      await prisma.gameResult.update({ where: { id }, data: { gameLengthMs: 1_500_000 } });
+      const parts = await prisma.gameParticipant.findMany({ where: { gameResultId: id } });
+      for (const p of parts) {
+        const puuid = `puuid-${id}-${p.team}`;
+        await prisma.gameParticipant.update({ where: { id: p.id }, data: { replayPuuid: puuid } });
+        await prisma.replayPlayerStat.create({ data: { gameResultId: id, ...stat(puuid, p.team) } });
+      }
+    }
+    const { rows } = await getGameHistory();
+    const rowA = rows.find((r) => r.id === a.gameResultId)!;
+    const rowT = rows.find((r) => r.id === t.id)!;
+    expect(rowT.detail!.players.map((p) => p.member?.mmrAfter)).toEqual([null, null]);
+    for (const p of rowA.detail!.players) {
+      expect(typeof p.member?.mmrAfter).toBe("number");
+    }
+  });
+
+  it("filters by kinds", async () => {
+    const { t } = await seed();
+    const { rows } = await getGameHistory({ kinds: ["TOURNAMENT", "SCRIM"] });
+    expect(rows.map((r) => r.id)).toEqual([t.id]);
   });
 });

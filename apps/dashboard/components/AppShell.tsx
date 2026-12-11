@@ -3,6 +3,8 @@ import { prisma } from "@/lib/prisma";
 import { getInactiveMembers } from "@lolpamin/core";
 import { getCurrentAdmin } from "@/lib/auth/current-admin";
 import { getBranding } from "@/lib/queries/branding";
+import { countPromotedEventPosts } from "@/lib/queries/event-posts";
+import { isTournamentEnabled } from "@/lib/tournament/queries";
 import { BrandLogo } from "./BrandLogo";
 import { HeaderAuth } from "./HeaderAuth";
 import { MobileDrawer } from "./MobileDrawer";
@@ -19,30 +21,37 @@ export interface AppShellProps {
     | "replay-import"
     | "team-builder"
     | "match-history"
+    | "match-calendar"
     | "player-stats"
+    | "champion-stats"
     | "inactive"
     | "link-accounts"
     | "member-admin"
+    | "meeting-notes"
     | "admins"
     | "draw-cannon"
-    | "draw-plinko";
+    | "draw-plinko"
+    | "events"
+    | "tournament";
   pageTitle: string;
   pageDesc: string;
   // 이 화면은 폭이 넓어야 쓸 수 있다(경기 입력, 리플레이, 팀짜기, 라이엇 계정,
-  // 회원 관리, 관리자, 뽑기 두 개). 폰에서는 children 대신 안내 카드를 보여주고, children은
+  // 회원 관리, 회의록, 관리자, 뽑기 두 개). 폰에서는 children 대신 안내 카드를 보여주고, children은
   // DOM에 남겨(hidden md:block) "데스크톱 사이트 보기"로는 계속 볼 수 있게 한다.
   desktopOnly?: boolean;
   children: React.ReactNode;
 }
 
 export async function AppShell({ activeNav, pageTitle, pageDesc, desktopOnly, children }: AppShellProps) {
-  const [totalCount, allMembersForInactivity, currentAdmin, branding] = await Promise.all([
+  const [totalCount, allMembersForInactivity, currentAdmin, branding, promotedEventCount, tournamentEnabled] = await Promise.all([
     prisma.member.count(),
     prisma.member.findMany({
       select: { id: true, lastActiveAt: true, createdAt: true },
     }),
     getCurrentAdmin(),
     getBranding(prisma),
+    countPromotedEventPosts(prisma),
+    isTournamentEnabled(prisma),
   ]);
   const inactiveNavCount = getInactiveMembers(allMembersForInactivity, new Date()).length;
 
@@ -58,9 +67,10 @@ export async function AppShell({ activeNav, pageTitle, pageDesc, desktopOnly, ch
 
   const matchItems: SidebarNavGroup["items"] = [
     { key: "match-history", href: "/match-history", label: "내전 기록", icon: "file-search" },
+    { key: "match-calendar", href: "/match-calendar", label: "내전 캘린더", icon: "calendar" },
     { key: "matches", href: "/matches", label: "내전 팀 빌더", icon: "crown" },
     { key: "player-stats", href: "/player-stats", label: "플레이어 통계", icon: "bar-chart" },
-    { key: "champion-stats", label: "챔피언 통계", icon: "trophy", disabled: true },
+    { key: "champion-stats", href: "/champion-stats", label: "챔피언 통계", icon: "trophy" },
   ];
   if (currentAdmin) {
     matchItems.push(
@@ -81,6 +91,25 @@ export async function AppShell({ activeNav, pageTitle, pageDesc, desktopOnly, ch
         { key: "draw-plinko", href: "/draw/plinko", label: "핀볼 뽑기", icon: "dice" },
       ],
     },
+    {
+      key: "event-board",
+      label: "이벤트",
+      icon: "megaphone",
+      // Badge = posts still within their event date (the promotion's expiry); none, no badge.
+      badge: promotedEventCount > 0 ? String(promotedEventCount) : undefined,
+      items: [
+        {
+          key: "events",
+          href: "/events",
+          label: "공지사항",
+          icon: "file-text",
+          badge: promotedEventCount > 0 ? String(promotedEventCount) : undefined,
+          badgeTone: "accent",
+        },
+        // Hidden from everyone while the switch is off; admins reach it from /admins.
+        ...(tournamentEnabled ? [{ key: "tournament", href: "/tournament", label: "대회", icon: "flag" } as const] : []),
+      ],
+    },
   ];
   if (currentAdmin) {
     groups.push({
@@ -89,6 +118,7 @@ export async function AppShell({ activeNav, pageTitle, pageDesc, desktopOnly, ch
       icon: "gear",
       items: [
         { key: "member-admin", href: "/member-admin", label: "회원 관리", icon: "file-text" },
+        { key: "meeting-notes", href: "/meeting-notes", label: "회의록", icon: "file-text" },
         { key: "link-accounts", href: "/link-accounts", label: "라이엇 계정", icon: "link" },
         { key: "admins", href: "/admins", label: "관리자 · 설정", icon: "shield" },
       ],

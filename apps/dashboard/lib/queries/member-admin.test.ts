@@ -31,6 +31,18 @@ describe("parse helpers", () => {
 });
 
 describe("getMemberAdminRows", () => {
+  it("counts the games deleting the member would take", async () => {
+    const member = await prisma.member.create({ data: { realName: "가", discordUserId: "d-1" } });
+    const game = await prisma.gameResult.create({ data: { playedAt: new Date(), winner: "BLUE" } });
+    await prisma.gameParticipant.create({
+      data: { gameResultId: game.id, memberId: member.id, team: "BLUE", mmrBefore: 1000, mmrAfter: 1023 },
+    });
+
+    const [row] = await getMemberAdminRows(prisma, "realName", "asc", NOW);
+
+    expect(row).toMatchObject({ gameCount: 1 });
+  });
+
   it("returns every editable field for an active member", async () => {
     await prisma.member.create({
       data: {

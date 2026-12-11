@@ -41,7 +41,7 @@ describe("updateMemberNote", () => {
 
   it("touches nothing but note", async () => {
     const member = await prisma.member.create({
-      data: { realName: "유승수", mmr: 1400, realName: "유승수" },
+      data: { realName: "유승수", mmr: 1400 },
     });
 
     await updateMemberNote(prisma, member.id, "메모");

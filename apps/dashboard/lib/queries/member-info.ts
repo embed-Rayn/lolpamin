@@ -24,7 +24,6 @@ type MemberWithAccounts = Member & {
 export type MemberInfoSort =
   | "realName"
   | "age"
-  | "tier"
   | "peakTier"
   | "riftMmr"
   | "riftGames"
@@ -37,7 +36,6 @@ export type SortDirection = "asc" | "desc";
 const MEMBER_INFO_SORTS: MemberInfoSort[] = [
   "realName",
   "age",
-  "tier",
   "peakTier",
   "riftMmr",
   "riftGames",
@@ -98,8 +96,6 @@ export interface MemberInfoRow {
   // 관리자가 /member-admin에서 손으로 적는 출생연도 두 자리. 카톡 닉네임에서 읽던
   // 폴백은 카톡과 함께 사라졌다. 화면은 두 자리로 줄여 보여준다.
   birthYear: number | null;
-  // 산정티어 — 팀빌더 점수의 근거.
-  tier: MemberTier;
   // 최고티어 — 참고값.
   peakTier: MemberTier;
   // null은 「모름」.
@@ -229,10 +225,6 @@ function compareRows(a: MemberInfoRow, b: MemberInfoRow, sort: MemberInfoSort, d
     case "age":
       // 나이를 모르는 회원은 방향과 무관하게 뒤로 보낸다 — 승률의 "기록 없음"과 같은 규칙.
       return compareWinRate(a.birthYear, b.birthYear, sign, a.id, b.id);
-    case "tier": {
-      const byScore = (tierScore(a.tier) - tierScore(b.tier)) * sign;
-      return byScore !== 0 ? byScore : a.id.localeCompare(b.id);
-    }
     case "peakTier": {
       const byScore = (tierScore(a.peakTier) - tierScore(b.peakTier)) * sign;
       return byScore !== 0 ? byScore : a.id.localeCompare(b.id);
@@ -309,7 +301,6 @@ export async function getMemberInfoListData(
           discordName,
           // 읽을 수 없는 저장값(옛 연결 때 들어간 150 같은 수)은 null이 된다.
           birthYear: m.age !== null ? fullBirthYear(m.age) : null,
-          tier: m.tier,
           peakTier: m.peakTier,
           mainLane: m.mainLane,
           subLane: m.subLane,

@@ -1,4 +1,5 @@
 import { redirect } from "next/navigation";
+import { loginPathFor } from "@/lib/auth/next-path";
 import { AppShell } from "@/components/AppShell";
 import { RiotLinkPanel } from "@/components/RiotLinkPanel";
 import { getCurrentAdmin } from "@/lib/auth/current-admin";
@@ -10,7 +11,7 @@ export const dynamic = "force-dynamic";
 export default async function LinkAccountsPage() {
   const currentAdmin = await getCurrentAdmin();
   if (!currentAdmin) {
-    redirect("/login");
+    redirect(loginPathFor("/link-accounts"));
   }
 
   return (

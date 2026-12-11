@@ -37,7 +37,7 @@ async function accountWith(memberId: string, puuid: string, gameName: string, ro
 
 describe("getDraftPool", () => {
   it("combines masteries over every account and shows the heaviest account as the riot id", async () => {
-    const m = await prisma.member.create({ data: { realName: "가", mainLane: "MID", subLane: "TOP", tier: "EMERALD_2" } });
+    const m = await prisma.member.create({ data: { realName: "가", mainLane: "MID", subLane: "TOP", tier: "EMERALD_2", peakTier: "DIAMOND_3" } });
     await accountWith(m.id, "p-1", "본캐", [[1, 10, 500], [2, 9, 400]]);
     await accountWith(m.id, "p-2", "부캐", [[2, 12, 300], [3, 5, 50]]);
 
@@ -46,6 +46,7 @@ describe("getDraftPool", () => {
     expect(row).toMatchObject({
       id: m.id,
       tier: "EMERALD_2",
+      peakTier: "DIAMOND_3",
       mainLane: "MID",
       subLane: "TOP",
       riotId: "본캐#KR1",
@@ -56,6 +57,15 @@ describe("getDraftPool", () => {
         { championId: 3, level: 5, points: 50 },
       ],
     });
+  });
+
+  it("keeps the top seven champions for the candidate table", async () => {
+    const m = await prisma.member.create({ data: { realName: "가" } });
+    await accountWith(m.id, "p-1", "본캐", [1, 2, 3, 4, 5, 6, 7, 8].map((id) => [id, 5, id * 100] as [number, number, number]));
+
+    const [row] = await getDraftPool(prisma);
+
+    expect(row.masteries.map((x) => x.championId)).toEqual([8, 7, 6, 5, 4, 3, 2]);
   });
 
   it("falls back to the hand-written riot id and no masteries for a member without an account", async () => {

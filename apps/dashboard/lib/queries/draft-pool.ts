@@ -6,10 +6,12 @@ export interface DraftPoolMember {
   id: string;
   name: string;
   mmr: number;
+  // 산정티어. 수동 팀짜기가 점수 합을 낸다(tierScore).
+  tier: MemberTier;
+  // 최고티어. 참고값이라 점수에 들어가지 않는다.
+  peakTier: MemberTier;
   wins: number;
   losses: number;
-  // 산정티어 — 관리자가 손으로 매긴 현재 솔랭 티어.
-  tier: MemberTier;
   mainLane: Lane | null;
   subLane: Lane | null;
   // 대표 계정 "이름#태그". 계정이 없으면 손으로 적은 Member.riotId, 그것도 없으면 null.
@@ -33,6 +35,7 @@ export async function getDraftPool(prisma: PrismaClient): Promise<DraftPoolMembe
       tier: true,
       mainLane: true,
       subLane: true,
+      peakTier: true,
       riotId: true,
       riotAccounts: {
         orderBy: { firstSeenAt: "asc" },
@@ -66,14 +69,16 @@ export async function getDraftPool(prisma: PrismaClient): Promise<DraftPoolMembe
       id: m.id,
       name: m.name,
       mmr: m.mmr,
+      tier: m.tier,
+      peakTier: detail.peakTier,
       wins: m.wins,
       losses: m.losses,
-      tier: detail.tier,
       mainLane: detail.mainLane,
       subLane: detail.subLane,
       riotId: representative ? `${representative.gameName}#${representative.tagLine}` : detail.riotId,
       extraAccounts: Math.max(0, accounts.length - 1),
-      masteries: topMasteries(accounts.flatMap((account) => account.masteries)),
+      // 후보 표는 챔피언 7개와 숙련도를 보인다.
+      masteries: topMasteries(accounts.flatMap((account) => account.masteries), 7),
     };
   });
 }

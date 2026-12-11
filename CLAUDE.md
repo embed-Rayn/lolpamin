@@ -8,8 +8,9 @@ Management system for a Korean LoL (League of Legends) friend group. Tracks an i
 
 npm-workspaces monorepo, one shared Postgres:
 
-- `apps/dashboard` — Next.js 14 App Router admin UI. Read-only member roster (`/member-info`), operator roster editor (`/member-admin`), account linking, captain team draft, inactivity report, KakaoTalk export upload, admin login and admin management. Writes are gated on an admin session; reads are public.
+- `apps/dashboard` — Next.js 14 App Router admin UI. Read-only member roster (`/member-info`), operator roster editor (`/member-admin`), account linking, captain team draft, inactivity report, 대회 league page (`/tournament`), KakaoTalk export upload, admin login and admin management. Writes are gated on an admin session; reads are public. Logging in returns to the page that sent you (`?next=`, accepted only as an on-site path by `safeNextPath`; operator pages redirect with `loginPathFor`); logging out lands on home.
 - `apps/discord-bot` — discord.js read-only slash commands: `/mmr` (본인 MMR·칼바람 MMR과 각 순위), `/랭킹` (MMR TOP 10), `/ranking-aram` (칼바람 MMR TOP 10), `/전적` (지정한 디스코드 유저의 MMR과 내전 횟수), `/사이트` (사이트 주소 안내, 유일하게 DB를 보지 않는 명령어). A new command must be added in two places — its own file under `src/commands/`, and `ALL_COMMANDS` in `src/commands/index.ts` — and takes effect the next time the bot connects: it registers its own commands on `ClientReady`. `npm run deploy-commands --workspace=discord-bot` still exists for pushing commands without starting the bot, and it reads the same settings from the database.
+- `apps/draw-offline` — offline build of `/draw/plinko` and `/draw/cannon` (Vite). It renders the dashboard's own `components/draw/*` through an `@` → `../dashboard` alias, so edits there carry over on rebuild. No DB: the roster is names typed on its 회원 명단 tab (localStorage `lolpamin.offline.members.v1`, .txt/.json import/export). `npm run build --workspace=draw-offline` writes `dist/index.html` (JS/CSS inlined, opens from `file://`) plus `dist/bgm/` copied from `dashboard/public/bgm` — the track list is fixed at build time, since a `file://` page cannot list a directory. Ship the whole `dist/` folder.
 - `packages/db` — Prisma schema + a single shared `prisma` client singleton.
 - `packages/core` — pure domain functions (MMR, inactivity, display name, nickname parsing and normalisation, account-match scoring). No I/O, fully unit-tested.
 
@@ -58,6 +59,11 @@ All three env consumers read the single repo-root `.env`: the bots via `--env-fi
 
 `Member` is one human, with a Discord side and a KakaoTalk side that arrive independently. A row holding only one side is a "반쪽(half) 회원". Linking is **reversible**: `absorbMember()` points the Kakao-side row at the survivor via `mergedIntoId` instead of deleting it, leaving a tombstone that keeps its own `kakaoNickname` so future imports still match on the raw string; `releaseMember()` undoes it. Queries therefore filter on `mergedIntoId: null` and treat a survivor whose tombstone holds a nickname as linked. `realName`/`age` are parsed out of the `이름/나이/닉네임태그` nickname format by `parseKakaoNickname`, best-effort only.
 
+디스코드 회원 가져오기(`importDiscordMembers`, `/link-accounts`)는 길드 목록을 끝 페이지까지 읽고, 목록에 없는
+`discordUserId`(강퇴·탈퇴)를 정리한다 — 그 밖에 아무것도 없는 디코 반쪽 행은 지우고, 경기·멘션·라이엇 계정·묘비·손으로
+적은 값이 하나라도 있는 행은 디코 칸만 비운다(회원 삭제는 `/member-admin`의 관리 버튼으로만). 받은 목록에 사람이 0명이면
+깨진 응답으로 보고 아무것도 정리하지 않는다.
+
 MMR is team-average Elo, K=40, applied identically to every player on a team (`packages/core/src/mmr.ts`). Default 1000. On top of the win/loss swing every participant gains a flat bonus — `WIN_POINT` (3) for the winning team, `LOSS_POINT` (1) for the losing one — so a game is worth +23/-19 between even teams and the rating pool inflates. That is deliberate: showing up is always worth something, winning a little more.
 
 The two dashboards (`/rift`, `/aram`) show **0** for a member whose counted game
@@ -68,7 +74,11 @@ the shown value diverges from the column, the MMR sort happens in JS after the
 query (`sortByDisplayedMmr`), not in `orderBy`. The board's only filters are
 전체 / 유저만 (counted games > 0) / 언랭만 (0); link state and inactivity live on
 their own pages. The Discord bot still shows stored ratings. `/members` is a
-permanent redirect to `/rift`. `/member-info` shows the same displayed rating
+permanent redirect to `/rift`. The two boards are read-only and lay out differently (`MemberTable`'s
+`mode`): `/rift` shows 주라인·부라인 (editable in place by admins through `MemberLaneCell`) and 최고티어 (`peakTier`, sortable), `/aram` drops
+tier altogether and shows the top 10 champions with their summed mastery points (`/rift` the top 5, `/matches` candidates the top 7, `/member-admin` the top 3, all through the same strip; points read 999 / 73k / 1.2M)
+(`MasteryChampionStrip`, `formatMasteryPoints`). Neither shows the Discord name or
+deletes members — 관리 (`DeleteMemberButton`) lives on `/member-admin`. `/member-info` shows the same displayed rating
 per mode beside each 판 column, and its 평균 MMR cards average the **stored**
 rating over members with counted games in that mode (`getMemberInfoSummary`),
 so an untouched 1000 neither drags the mean nor shows up as 0 in it.
@@ -76,7 +86,7 @@ so an untouched 1000 neither drags the mean nor shows up as 0 in it.
 `/member-info` is read-only for everyone, admins included. Every member edit lives on
 `/member-admin` (operator, desktop-only; `/members` stays the `/rift` redirect because
 browsers cache a 308): 이름, 나이, 최고/산정티어, 주/부라인, 라이엇 계정, 최근 활동 날짜,
-비고, plus the two once-an-hour Riot batches (PUUID → Riot ID, champion masteries) as
+비고, plus the three once-an-hour Riot batches (PUUID → Riot ID, champion masteries, peak tier) as
 `RiotRefreshButton`, which `/link-accounts` also uses for the Riot ID one. 나이 is
 `Member.age` (the two-digit birth year imports read from the nickname) when set, else the
 nickname's (`fullBirthYear`) — both pages use that rule. 모스트 is `topMasteries` over every
@@ -119,6 +129,13 @@ the turn back, and cross-team moves are refused until the draft completes. Guest
 only in the browser (name, hand-typed MMR and lanes) and count in the team averages.
 Nothing is saved: state lives in `sessionStorage` (`lolpamin.draft.v1`).
 
+Every participant picker (`/matches`, `/draw/*`, `/player-stats`, `/champion-stats`) shares one search box
+(`useMultiNameSearch` + `MultiNameMatchBar`): typing filters by substring, but pasting a
+multi-line / `@` / comma list — the chatroom's recruit post as is — filters to the people
+it names (`parseParticipantNames`: the part before the first `/` of each mention, list
+numbers and `(memo)` dropped; `matchParticipantNames` ignores spaces and case). Unfound
+names and 동명이인 are listed, and 「찾은 사람 모두 선택」 adds the matches in one call.
+
 Candidates show combined champion mastery: `ChampionMastery` caches Riot
 Champion-Mastery-V4 per `RiotAccount` (cascade on delete), refreshed by
 `refreshChampionMasteries` at most once an hour (`SiteSetting.masteryRefreshedAt`, same
@@ -126,30 +143,149 @@ rules as the Riot ID refresh). Its button lives on `/member-admin`, not `/matche
 champion (`topMasteries`). The API names champions by numeric key, mapped through
 `ddragon-map.json`'s `championKeys`.
 
-`/match-history` filters by mode (`?mode=RIFT|ARAM`, default both) and pages
+`/match-history` filters by mode (`?mode=RIFT|ARAM`, default both) and by one game day
+(`?date=YYYY-MM-DD`, a GET form, matched on `playedAt`), and pages
 20 at a time (`?page=N`, server-side skip/take, out-of-range clamped to the last
 page). `canCancel` is decided **per mode** across the whole table, not the
 current page or filter, because `cancelGameResult` accepts the newest live game
-of the game's own mode — so 협곡 and 칼바람 each have one cancellable row.
+of the game's own mode — so 협곡 and 칼바람 each have one cancellable row. `playedAt` is entered as a Seoul
+date-time (`/replay-import` defaults it to the `.rofl` file's lastModified — replays carry
+no wall clock) and shown in Seoul time (`formatPlayedAt`); games imported while only a date
+was sent sit at UTC midnight and show their date alone instead of a fake 09:00.
+
+Both `/match-history`'s date filter and `/match-calendar` count in **game days**: a day runs
+06:00–06:00 Seoul (`GAME_DAY_START_HOUR`, `gameDayKey`/`gameDayRange`), because a night's 내전
+runs past midnight and a replay's `playedAt` is its end time — a midnight boundary filed the
+night's last games under the next day. The time shown on a row is still the real `playedAt`.
+
+`/match-calendar` (내전 캘린더, public, for showing outsiders how active the group is) lays
+one month of game days (`?month=YYYY-MM`, never a future month) out Sunday-first: each day is
+tinted by its game count on an absolute scale (`calendarHeatLevel`, not relative to the
+month — a quiet month should look quiet) and dotted one dot per game, 협곡 `bg-rift` blue,
+칼바람 `bg-aram` red (own colour tokens, because the pink skin's accent and danger are both
+pink); past `CALENDAR_DOT_LIMIT` a day shows per-mode numbers instead. Cancelled games are
+not counted, though `/match-history` still lists them. A day with games links to
+`/match-history?date=`. The month math is `buildMonthCalendar` in `packages/core`.
 
 `/player-stats` aggregates rift results per member per lane from `ReplayPlayerStat`
 only — a hand-entered game has no position or KDA, so its count can be lower than
-`/rift`'s. `?period=season` (default) uses the same reset baseline as `counted-games`;
-`?period=all` drops it. The math is `aggregatePlayerStats` in `packages/core`; member
+`/rift`'s. `?period=season` uses the same reset baseline as `counted-games`;
+`?period=all` drops it, and `?period=year` (the default and first button, labelled with the Seoul year) keeps games *played* (`playedAt`) this Seoul calendar year, across resets. The math is `aggregatePlayerStats` in `packages/core`; member
 selection and block folding are browser memory only.
+
+`/champion-stats` (챔피언 통계) folds the same replay rows per champion, members only
+(an outsider has no `GameParticipant`), with 협곡/칼바람 tabs (`?mode=ARAM`, never mixed)
+and the `/player-stats` periods (`playerStatsGameFilter`, shared). The server sends
+per-(member, champion) **sums** (`getChampionStats`) and the browser folds the selected
+members with `aggregateChampionStats` in `packages/core` — sums, because averages cannot be
+added across members. Member selection, sort (판수 / KDA 높은·낮은 순, Perfect counts as
+highest) and expansion are browser state; sort stays out of the URL because a URL change
+remounts the screen and drops the selection. Champion ids are folded through
+`canonicalChampionId` (Riot sends `FiddleSticks`). Each member row shows that member's most
+played lane on the champion (rift only).
 
 A consequence: `cancelGameResult` refuses a game entered at or before the newest
 `resetAt`. Its `mmrBefore` is a pre-reset rating, so undoing it would revive one
 member's old score. Right after a reset nothing is cancellable, which is correct.
 
+`/events` (공지사항, the one item of the 이벤트 sidebar group) is a poster board: admins write, everyone reads. A post is
+a title, a plain-text body and two ordered image lists — `MAIN` (shown at once) and
+`HIDDEN` (추후 공개). `EventPost.revealedAt` means "visible from this moment" and gates
+every `HIDDEN` image of the post at once (`isEventRevealed`): null is hidden, a past time
+is revealed, a future time is a **scheduled reveal** that needs no job — every read
+compares it with now, so the first request after the time shows the images. Until then
+visitors get neither the image nor its id (`getEventPost` drops it) and
+`/api/events/images/[id]` answers 404 — not 403, which would admit it exists. A
+scheduled post (with hidden images) deliberately shows everyone a countdown captioned
+by `revealLabel` (default 추후 공개까지); the client timer refreshes the page at zero.
+Revealing puts them at the top of the post and is undoable (숨기기), which is why a
+`HIDDEN` response is always `private, no-store` while `MAIN` is immutable: image rows
+are never edited, a replacement is a new id. Deleting the last `HIDDEN` image clears
+`revealedAt`, so the next surprise uploaded to the same post starts hidden. Images live in Postgres `Bytes` like
+`HomeBanner` (5MB, png/jpg/webp/gif, 20 per kind) and are uploaded one per server
+action so the 20mb body limit never bites. The rule is `canViewEventImage` in
+`packages/core`; the list thumbnail (`pickEventThumbnailId`) shows what a visitor
+would see, admins included — an admin-chosen `thumbnailImageId` (FK, `SET NULL` on
+image delete) wins unless it is a not-yet-revealed hidden image. Thumbnails are
+`object-contain`: a poster is shown whole, never cropped. `EventPost.eventDate` (이벤트일) is optional and doubles as the
+**promotion's expiry**: a calendar day stored as UTC midnight (like `meetingDate`); through the
+end of that day in Seoul the post is promoted (`eventDaysLeft`/`isEventPromoted`) — pinned atop
+the list nearest-first with a D-day badge and an accent ring, and counted in the sidebar badge
+on 공지사항 (`countPromotedEventPosts`, accent tone, also shown on the folded 이벤트 group).
+After it the post drops back into the newest-first list tagged 종료.
+
+`/tournament` (대회, in the 이벤트 group after 공지사항) is a league page for the four-team 대회 and its 스크림. `GameResult.kind`
+is `INTERNAL` (default), `TOURNAMENT` or `SCRIM`, with `blueTeamSlot`/`redTeamSlot` (1..4, no FK; an unnamed slot is
+`N팀`, names live in `TournamentTeam`). Tournament and scrim games are saved through `saveReplayImport` with a **zero MMR
+delta**, RIFT only, and only while the switch is on. `counted-games.ts` has two filters: `getBaselineGameFilter` (reset
+baseline only, for the stats pages) and `getCountedGameFilter` (= baseline + `kind: INTERNAL`, for 판/승/패; the bot
+restates it). Cancel: the internal LIFO chain ignores non-internal games; cancelling a non-internal game never touches
+ratings, has no order or reset rule and works while the switch is off. Standings are win +3 / loss −1 over
+non-cancelled `TOURNAMENT` games (scrims excluded, **no reset baseline**), ordered points → wins → head-to-head → killDiff →
+slot. The switch is `SiteSetting.tournamentEnabled` on `/admins`: off hides the nav entry and 404s the page for
+visitors, while the records stay in history and stats. `TournamentImage` rows are `Bytes`, served `private, no-store`.
+
+`/meeting-notes` (회의록, under 운영 관리 right after 회원 관리) is the one screen where
+**reading** is admin-only too — notes can carry member evaluations, so the pages redirect to
+login and `/api/meeting-notes/images/[id]` answers 404 (never 403, never cached) to anyone
+without a session. There is no live co-editing: the editor sends the `MeetingNote.version`
+it was opened at and `updateMeetingNote` refuses the save if it moved
+(`MeetingNoteConflictError`, which carries the note as it now stands).
+`version`, not `updatedAt`, because two saves can land in one millisecond. On a refused save
+the editor first asks `rebaseMeetingNoteToggles` (`packages/core`) whether only checkboxes
+moved since its base; if so it carries those ticks into the typed text and saves again (twice
+at most). Otherwise `ConflictPanel` shows both versions side by side: 「내 것으로 덮어쓰기」
+saves against the new version, 「상대 것 불러오기」 reopens on theirs and keeps mine in
+`localStorage` (`lolpamin.meeting-note.stash.<id>`, the 「보관한 내 글」 panel). The editor
+also autosaves a draft per note to `localStorage` (`lolpamin.meeting-note.draft.<id|new>`,
+`lib/meeting-notes/draft-storage.ts`) with the base it was written on, offered on reopen and
+never sent to the server. It is a split view (text left, live preview right) whose Tab,
+Enter-continues-the-list, toolbar and Ctrl+B are pure `TextEdit`s from
+`packages/core/src/meeting-note-editing.ts`, applied through `execCommand("insertText")` so
+Ctrl+Z undoes each; Enter/Tab do nothing while an IME is composing.
+
+**Tasks** are the body's checkbox items: `- [ ] @담당 내용 ~11/14` — `@name` assignees (grouped
+case-insensitively, never matched to the roster), `~M/D` due (year from `meetingDate`, an
+earlier month/day means next year), each inherited separately from the nearest ancestor list
+item that names one (`extractMeetingNoteTasks`). Computed on read, not stored.
+`/meeting-notes/tasks` (tab beside the list) groups open tasks by assignee, 미지정 last,
+due-first; overdue is `text-danger-soft`, within 3 days `text-orange`. A tick on the view
+page or the board (`toggleMeetingNoteTask`) rewrites that one line with no `version` check —
+it verifies the line still holds the same task text instead — and bumps `version`, which
+the rebase above absorbs. A checkbox inside a blockquote renders but cannot be ticked. The body is a
+standard markdown (GFM, plus `remark-breaks` so one newline is a line break) rendered by
+`react-markdown` in `MeetingNoteBody`, with **no raw-HTML plugin** — HTML in a body shows as
+text, never as markup. Nesting follows CommonMark: a sub-list must be indented to the parent
+item's text (3 spaces under `1. `), or it becomes a sibling list. An image is
+`![](imageId)`; ids outside the note's own images render as an empty box, and
+`extractMeetingNoteImageIds` (`packages/core`) counts every occurrence, inline ones too. Images upload one per server action into `MeetingNoteImage` with `noteId = null`
+before the note exists; a save attaches the unowned ones its body references (never one
+owned by another note) and deletes the note's images the body dropped. Unowned images older
+than 24h are swept on the next upload. `meetingDate` (회의일) is a calendar day stored as UTC
+midnight, separate from `createdAt`.
+
 Separately from MMR, each member carries a solo-queue `tier` (`MemberTier`, default
-`UNRANKED`, shown as 산정티어) that an admin sets by hand. `Member.peakTier` (최고티어) is a
-second hand-entered tier, a reference that feeds no score. Its score comes from a reference table in
+`UNRANKED`, shown as 산정티어) that an admin sets by hand — an operator value, shown and
+edited on `/member-admin` only; `/member-info` shows just 최고티어 and cannot sort by it.
+`Member.peakTier` (최고티어) is a second hand-entered tier, a reference that feeds no score.
+The 최고티어 갱신 button on `/member-admin` (`refreshPeakTiers`, own once-an-hour
+`SiteSetting.tierRefreshedAt`) also raises it: per account it reads the current solo-queue
+rank from League-V4 (`lookupSoloRank`; the API has no past seasons, so history accrues only
+from here on), takes each member's highest, and writes it only when above the stored value —
+never lowers it. It is separate from the mastery batch so 모스트 refreshes don't pay for a
+second call per account. Compare tiers with `isHigherTier` (ladder order), not the score: 아이언 and
+언랭 both score 0. Its score comes from a reference table in
 `packages/core/src/tier.ts` — 다1 24 down to 브4 1, master split into LP bands above
 that (25–30), 아이언 and 언랭 both 0 — and is never stored, so editing the table
-moves every score at once. It feeds `/team-builder` (2.3), where an admin seats both
-teams by hand and watches the two totals; that arrangement is browser state and is
-never saved. `packages/core` imports the `MemberTier` type from `@lolpamin/db` — the
+moves every score at once. It feeds `/team-builder` (2.3, admin-only), where an admin
+picks participants with the `/matches` picker (same `getDraftPool`, guests get a
+hand-picked tier) and drags them — or clicks a row, then a seat — into a mirrored
+BLUE/RED lineup. Each participant row shows 최고티어 and lets the admin edit 산정티어 in
+place (`MemberTierCell`). The footer shows the 산정티어-score **sum** gap
+and the **average** MMR gap (`lineupSideStats`). Seating has none
+of the draft's rules — `lineupReducer` in `packages/core` swaps two seated players and
+bumps an occupant back to the bench. Nothing is saved: state lives in `sessionStorage`
+(`lolpamin.team-builder.v1`, apart from the draft's key). `packages/core` imports the `MemberTier` type from `@lolpamin/db` — the
 one place it depends on another workspace, and a type-only import.
 
 The rating was called ELO until the rename; the DB columns are `Member.mmr` and `GameParticipant.mmrBefore/mmrAfter`.
@@ -172,11 +308,14 @@ The key cannot tell two 동명이인 of the same birth year apart. `normalizeKak
 catches the visible case — it aborts the whole batch when one group holds two
 different `discordUserId`s rather than silently discarding a hand-made link.
 
-KakaoTalk import (`apps/dashboard/lib/kakao-import/`) parses a Korean `.txt` export: `--------------- YYYY년 M월 D일 요일 ---------------` date separators plus `[이름] [오전 H:MM] 본문` headers, with continuation lines folded into the preceding message. A mention is `@` anywhere in a line to end of line (recruitment posts write `1. @닉네임`).
-Nothing filters what follows: the 대기 (waitlist) section is not recognised and its
-entries count as activity like any other mention — deliberately, since writing your
-name in the chatroom is what inactivity measures. The flip side is that an `@` in a
-header line (`@태그해서 작성해주세요`) becomes a member too. Idempotency is a **watermark**: only mentions strictly newer than `max(MentionLog.mentionedAt)` are processed, so re-uploading the same file is a no-op. This means the import is append-only in time — a backfill of an older export will be skipped entirely.
+KakaoTalk import (`apps/dashboard/lib/kakao-import/`) parses a Korean `.txt` export: `--------------- YYYY년 M월 D일 요일 ---------------` date separators plus `[이름] [오전 H:MM] 본문` headers, with continuation lines folded into the preceding message. Only **recruitment posts** are read (`isRecruitmentPost`): a message carrying the
+`@태그해서 작성해주세요` header or a numbered `1. @닉네임` sign-up line. A mention in
+ordinary chat (`@누구 어디가심?`) is dropped — it says nothing about the mentioned person,
+and its trailing chatter used to become a junk nickname and a junk member. Inside a post a
+mention is `@` anywhere in a line to end of line, whatever the marker (`1,`, `대기 1`, bare
+`@`): the 대기 (waitlist) section counts as activity like any other entry — deliberately,
+since writing your name in a post is what inactivity measures. The flip side is that the
+`@태그해서 작성해주세요` header line becomes a member too. Idempotency is a **watermark**: only mentions strictly newer than `max(MentionLog.mentionedAt)` are processed, so re-uploading the same file is a no-op. This means the import is append-only in time — a backfill of an older export will be skipped entirely.
 
 `.rofl` 리플레이 임포트(`apps/dashboard/lib/replay-import/`)는 파일 맨 뒤의 **평문 JSON**만
 읽는다(`parseRoflMetadata`). 마지막 4바이트가 그 JSON의 길이(u32 LE)이고, `statsJson`은
@@ -213,8 +352,14 @@ ID와 `Member.riotId`는 사람이 손으로 적은 값이라 오타·태그 누
 리플레이 행은 배치가 처음 돌 때 `withApiPuuid`(`lib/mutations/api-puuid.ts`)가 저장된
 `gameName`/`tagLine`으로 받아 쓴다. 저장된 값이 400(`invalid_id`)을 받을 때도 한 번 다시 받는다
 (다른 앱의 키로 등록한 계정). 이름#태그로 등록한 행의 `puuid`도 API PUUID라, 같은 계정의 리플레이
-행과 절대 일치하지 않는다 — 두 행이 한 계정을 들고 있을 수 있고, 숙련도 배치는 같은 `apiPuuid`의
-두 번째 행 숙련도를 비워 합산이 두 번 되지 않게 한다(`duplicates`).
+행과 절대 일치하지 않는다. 그래서 두 등록 경로는 `puuid` 말고도 서로를 찾는다 — 리플레이
+저장은 같은 회원의 이름#태그 행(`puuid`가 36자 리플레이 UUID가 아닌 행, `isReplayPuuid` — `puuid = apiPuuid`로
+가리면 `apiPuuid`를 다른 앱 키로 다시 받은 행을 놓쳐 중복이 생긴다)을 Riot ID(대소문자 무시)로 찾아 그 행의
+`puuid`를 리플레이 UUID로 바꾼다. 미리보기(`prepareReplayImport`)도 같은 행을 보고, Riot ID가 한 회원의 이름#태그
+행과 같으면 그 회원을 자동 배정한다 — 그 계정 말고 힌트가 없는 회원이 후보 0명으로 빠지지 않게. 이름#태그 등록은 같은 `apiPuuid`의 행, 없으면 같은 회원의
+`apiPuuid`가 빈 행을 Riot ID로 찾아 채운다. 회원이 다르면 Riot ID가 같아도 잇지 않는다. 그 전에
+갈라진 행이 남아 있을 수 있어서, 숙련도 배치는 같은 `apiPuuid`의 두 번째 행 숙련도를 비워 합산이
+두 번 되지 않게 한다(`duplicates`).
 
 모든 Riot 호출은 `riotGet` 앞의 프로세스 단위 제한기(`lib/riot-api/rate-limit.ts`, 개발 키 한도
 1초 20회·2분 100회)를 거친다 — 배치는 429로 끊기지 않고 느려진다.
@@ -324,7 +469,9 @@ roles (`bg-surface`, `text-muted`, `border-ink/[.06]`, `text-accent-soft`…) as
 on light) and is always used with an opacity, so `border-ink/[.06]` is a faint line
 on every skin. Inline styles use `rgb(var(--c-role))`. The two canvas renderers
 (`CannonCanvas`, `MarbleRaceCanvas`) keep literal colours: the stage is dark on
-every skin. `text-white` is only allowed on a solid `bg-accent` / semantic button.
+every skin. Team sides on `/matches` and `/team-builder` use `team-blue`/`team-red`
+(`-soft` for text), never `accent`/`danger` — on the pink skin both of those are pink and
+the two teams looked the same. `text-white` is only allowed on a solid `bg-accent` / semantic button.
 Changing the skin `revalidatePath("/", "layout")` so every page re-renders with the
 new attribute.
 
@@ -336,10 +483,12 @@ server → client boundary.
 
 ## Mobile
 
-Six read screens plus `/login` (`/`, `/member-info`, `/rift`, `/aram`,
-`/match-history`, `/inactive`, `/player-stats`) work down to a 375px phone; the nine operator
-screens (`matches`, `replay-import`, `team-builder`, `kakao-import`,
-`link-accounts`, `member-admin`, `admins`, `draw/cannon`, `draw/plinko`) show a "PC에서
+Twelve read screens plus `/login` (`/`, `/member-info`, `/rift`, `/aram`,
+`/match-history`, `/match-calendar`, `/inactive`, `/player-stats`, `/champion-stats`, `/events`, `/events/[id]`, `/tournament`) work down to a
+375px phone; the sixteen operator screens (`matches`, `replay-import`, `team-builder`,
+`kakao-import`, `link-accounts`, `member-admin`, `admins`, `draw/cannon`, `draw/plinko`,
+`events/new`, `events/[id]/edit`, `meeting-notes`, `meeting-notes/tasks`, `meeting-notes/new`, `meeting-notes/[id]`,
+`meeting-notes/[id]/edit`) show a "PC에서
 이용해 주세요" notice below `md` via `AppShell`'s `desktopOnly` prop — the real
 content stays in the DOM (`hidden md:block`), so a browser's "desktop site"
 mode still reaches it.
