@@ -1,9 +1,11 @@
 import Link from "next/link";
+import { GOLD_RATING } from "@lolpamin/core";
 import type { MemberActivityFilter, MemberFilter, MemberRow, MemberSort, SortDirection } from "@/lib/queries/members";
 import { MemberRealNameCell } from "@/components/MemberRealNameCell";
 import { MemberTierCell } from "@/components/MemberTierCell";
 import { MemberLaneCell } from "@/components/MemberLaneCell";
 import { MasteryChampionStrip } from "@/components/MasteryChampionStrip";
+import { RankBadges } from "@/components/RankBadges";
 import { MemberCard, PodiumFrame, RankBadge, podiumOf } from "@/components/MemberCard";
 
 // 랭킹 화면이라 보기만 한다 — 회원 삭제(관리)와 티어 편집은 /member-admin에 있다. 두 모드가
@@ -118,10 +120,14 @@ export function MemberTable({
           const cells = (
             <>
               <RankCell rank={m.rank} />
-              <MemberRealNameCell memberId={m.id} realName={m.realName} isAdmin={isAdmin} />
+              {/* 칸을 늘릴 폭이 없어 배지는 이름 아래에 둔다. */}
+              <div className="min-w-0">
+                <MemberRealNameCell memberId={m.id} realName={m.realName} isAdmin={isAdmin} />
+                <RankBadges status={m.rankStatus} playedCount={m.playedCount} className="mt-0.5 flex-wrap justify-center" />
+              </div>
               <div
                 className={`text-center font-mono text-[15.5px] font-bold ${
-                  m.mmr === 0 ? "text-ghost" : m.mmr >= 1600 ? "text-gold" : "text-fg"
+                  m.mmr === 0 ? "text-ghost" : m.mmr >= GOLD_RATING ? "text-gold" : "text-fg"
                 }`}
               >
                 {m.mmr}

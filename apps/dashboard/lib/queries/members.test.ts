@@ -35,9 +35,16 @@ async function playGame(
   winner: "BLUE" | "RED",
   cancelled = false,
   mode: "RIFT" | "ARAM" = "RIFT",
+  options: { playedAt?: Date; kind?: "INTERNAL" | "TOURNAMENT" | "SCRIM" } = {},
 ) {
   const game = await prisma.gameResult.create({
-    data: { playedAt: new Date(2026, 7, 3), winner, mode, cancelledAt: cancelled ? new Date() : null },
+    data: {
+      playedAt: options.playedAt ?? new Date(2026, 7, 3),
+      kind: options.kind,
+      winner,
+      mode,
+      cancelledAt: cancelled ? new Date() : null,
+    },
   });
   for (const [memberId, team] of [
     [blueId, "BLUE"],
@@ -47,6 +54,42 @@ async function playGame(
       data: { gameResultId: game.id, memberId, team, mmrBefore: 1000, mmrAfter: 1000 },
     });
   }
+}
+
+const daysAgo = (days: number) => new Date(Date.now() - days * 86_400_000);
+
+// One-sided games: the status rules only look at one member's rows, and a shared opponent
+// would itself climb onto the board.
+async function playAlone(memberId: string, count: number, playedAt: Date) {
+  for (let i = 0; i < count; i++) {
+    await prisma.gameResult.create({
+      data: {
+        playedAt,
+        winner: "BLUE",
+        participants: { create: { memberId, team: "BLUE", mmrBefore: 1000, mmrAfter: 1000 } },
+      },
+    });
+  }
+}
+
+// STANDINGS: A and B tied and ranked (4 of A's games still sit on an absorbed row), C higher
+// but in placement, D higher than A and B but resting, E never played.
+async function seedStandings() {
+  await resetDatabase(prisma);
+  const member = (realName: string, mmr: number) =>
+    prisma.member.create({ data: { realName, discordUserId: `d-${realName}`, mmr } });
+  const a = await member("A", 1300);
+  const b = await member("B", 1300);
+  const c = await member("C", 1500);
+  const d = await member("D", 1400);
+  const e = await member("E", 1200);
+  const tombstone = await prisma.member.create({ data: { kakaoNickname: "A-old", mergedIntoId: a.id } });
+  await playAlone(a.id, 6, daysAgo(1));
+  await playAlone(tombstone.id, 4, daysAgo(1));
+  await playAlone(b.id, 10, daysAgo(1));
+  await playAlone(c.id, 9, daysAgo(1));
+  await playAlone(d.id, 10, daysAgo(20));
+  return { a, b, c, d, e };
 }
 
 async function idOf(realName: string): Promise<string> {
@@ -493,8 +536,9 @@ describe("getMemberListData 판수 0", () => {
   });
 
   // 순위는 필터·정렬·검색과 무관하게 전체 회원 기준이다. 이름순으로 봐도 1위는 1위다.
-  it("ranks played members by displayed MMR regardless of sort or filter", async () => {
-    await playGame(await idOf("가회원"), await idOf("나회원"), "BLUE");
+  it("ranks placed members by displayed MMR regardless of sort or filter", async () => {
+    await playAlone(await idOf("가회원"), 10, daysAgo(1));
+    await playAlone(await idOf("나회원"), 10, daysAgo(1));
 
     const byName = await getMemberListData("all", "", "realName", "asc");
     const unranked = await getMemberListData("unranked", "", "mmr", "desc");
@@ -515,6 +559,65 @@ describe("getMemberListData 판수 0", () => {
 
     expect(played.rows.map((r) => r.realName)).toEqual(["가회원", "나회원"]);
     expect(unranked.rows.map((r) => r.realName)).toEqual(["-"]);
+  });
+});
+
+describe("getMemberListData rank status", () => {
+  it("ranks only members past placement who played lately", async () => {
+    const { a, b } = await seedStandings();
+
+    const { rows } = await getMemberListData("all", "", "realName", "asc");
+
+    const [first, second] = [a, b].sort((x, y) => x.id.localeCompare(y.id));
+    expect(rows.find((r) => r.id === first.id)!.rank).toBe(1);
+    expect(rows.find((r) => r.id === second.id)!.rank).toBe(2);
+    expect(rows.map((r) => [r.realName, r.rankStatus, r.playedCount])).toEqual([
+      ["A", "RANKED", 10],
+      ["B", "RANKED", 10],
+      ["C", "PLACEMENT", 9],
+      ["D", "RESTING", 10],
+      ["E", "UNPLAYED", 0],
+    ]);
+    expect(rows.slice(2).map((r) => r.rank)).toEqual([null, null, null]);
+  });
+
+  it("keeps unranked members in rating order", async () => {
+    const { a, b, c, d, e } = await seedStandings();
+
+    const { rows } = await getMemberListData("all", "", "mmr", "desc");
+
+    const tied = [a.id, b.id].sort((x, y) => x.localeCompare(y));
+    expect(rows.map((r) => r.id)).toEqual([c.id, d.id, ...tied, e.id]);
+  });
+
+  // A replay can be uploaded days late, so entry order says nothing about the last game.
+  it("uses the newest playedAt, not the last game entered", async () => {
+    const member = await idOf("가회원");
+    await playAlone(member, 1, daysAgo(0));
+    await playAlone(member, 9, daysAgo(20));
+
+    const { rows } = await getMemberListData("all", "", "mmr", "desc");
+
+    expect(rowOf(rows, "가회원")).toMatchObject({ rankStatus: "RANKED", rank: 1 });
+  });
+
+  it("ignores tournament and cancelled games for status", async () => {
+    const { d, e } = await seedStandings();
+    await playGame(d.id, e.id, "BLUE", false, "RIFT", { playedAt: daysAgo(0), kind: "TOURNAMENT" });
+    await playGame(d.id, e.id, "BLUE", true, "RIFT", { playedAt: daysAgo(0) });
+
+    const { rows } = await getMemberListData("all", "", "mmr", "desc");
+
+    expect(rowOf(rows, "D")).toMatchObject({ rankStatus: "RESTING", rank: null, playedCount: 10 });
+    expect(rowOf(rows, "E")).toMatchObject({ rankStatus: "UNPLAYED", playedCount: 0 });
+  });
+
+  it("judges each mode on its own games", async () => {
+    const { b } = await seedStandings();
+
+    const { rows } = await getMemberListData("all", "", "mmr", "desc", "ARAM");
+
+    expect(rows.find((r) => r.id === b.id)).toMatchObject({ rankStatus: "UNPLAYED", rank: null, mmr: 0 });
   });
 });
 
