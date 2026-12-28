@@ -442,9 +442,10 @@ roles (`bg-surface`, `text-muted`, `border-ink/[.06]`, `text-accent-soft`…) as
 on light) and is always used with an opacity, so `border-ink/[.06]` is a faint line
 on every skin. Inline styles use `rgb(var(--c-role))`. The two canvas renderers
 (`CannonCanvas`, `MarbleRaceCanvas`) keep literal colours: the stage looks the same on
-every skin. `/draw/plinko` has its own stage skin on top of that, 네온 핀볼 (default,
-`marble-neon.ts`) or 클래식, picked above the canvas and kept per browser
-(`lolpamin.draw.pinball-skin`); it only draws, so it cannot affect a race. Team sides on `/matches` and `/team-builder` use `team-blue`/`team-red`
+every skin. Both have their own stage skin on top of that, picked above the
+canvas and kept per browser (`StageSkinPicker`): 네온 핀볼 (`marble-neon.ts`) on
+`/draw/plinko` and 화창한 언덕 (`cannon-sunny.ts`) on `/draw/cannon` are the defaults,
+클래식 the other choice. A stage skin only draws, so it cannot affect a result. Team sides on `/matches` and `/team-builder` use `team-blue`/`team-red`
 (`-soft` for text), never `accent`/`danger` — on the pink skin both of those are pink and
 the two teams looked the same. `text-white` is only allowed on a solid `bg-accent` / semantic button.
 Changing the skin `revalidatePath("/", "layout")` so every page re-renders with the

@@ -1,6 +1,6 @@
 "use client";
 
-import { forwardRef, useEffect, useImperativeHandle, useRef, useState } from "react";
+import { forwardRef, useEffect, useImperativeHandle, useRef } from "react";
 import { Composite, Events, type Engine } from "matter-js";
 import type { DrawCandidate } from "@lolpamin/core";
 import {
@@ -23,6 +23,7 @@ import {
 import { drainBudget, frameBudget } from "@/lib/draw/speed";
 import type { RaceAnimator } from "./animator";
 import { drawNeon } from "./marble-neon";
+import { StageSkinPicker, useStageSkin, type StageSkinOption } from "./StageSkinPicker";
 import { clamp, hueOf, racing, statusText, type Flash, type Race } from "./marble-race";
 
 // 07 runs a real marble race the way lazygyu/roulette does: gravity, pegs,
@@ -42,11 +43,10 @@ const CAMERA_EASE = 0.12;
 const RAIL_WIDTH = 26;
 
 type StageSkin = "neon" | "classic";
-const STAGE_SKINS: { key: StageSkin; label: string }[] = [
+const STAGE_SKINS: readonly StageSkinOption<StageSkin>[] = [
   { key: "neon", label: "네온 핀볼" },
   { key: "classic", label: "클래식" },
 ];
-const STAGE_SKIN_KEY = "lolpamin.draw.pinball-skin";
 
 export const MarbleRaceCanvas = forwardRef<
   RaceAnimator,
@@ -63,28 +63,9 @@ export const MarbleRaceCanvas = forwardRef<
     // rAF 루프는 마운트 때 한 번 만들어져 닫힌 값을 계속 본다. 배속은 레이스 도중에도
     // 바뀌므로 ref로 넘겨야 다음 프레임부터 바로 먹는다.
     const speedRef = useRef(speed);
-    // Rendered as neon first and swapped after mount: the server cannot read localStorage.
-    const [skin, setSkin] = useState<StageSkin>("neon");
+    const [skin, chooseSkin] = useStageSkin("lolpamin.draw.pinball-skin", STAGE_SKINS);
     const skinRef = useRef(skin);
     skinRef.current = skin;
-
-    useEffect(() => {
-      try {
-        const stored = window.localStorage.getItem(STAGE_SKIN_KEY);
-        if (stored === "neon" || stored === "classic") setSkin(stored);
-      } catch {
-        // Storage blocked: keep the default.
-      }
-    }, []);
-
-    function chooseSkin(next: StageSkin) {
-      setSkin(next);
-      try {
-        window.localStorage.setItem(STAGE_SKIN_KEY, next);
-      } catch {
-        // Storage blocked: the choice lasts for this visit.
-      }
-    }
 
     function reducedMotion(): boolean {
       return (
@@ -290,22 +271,7 @@ export const MarbleRaceCanvas = forwardRef<
 
     return (
       <div className="mx-auto w-full max-w-[460px]">
-        <div className="mb-3 flex items-center justify-end gap-1" role="group" aria-label="핀볼 스킨">
-          <span className="mr-1.5 text-[12.5px] text-muted">스킨</span>
-          {STAGE_SKINS.map((s) => (
-            <button
-              key={s.key}
-              type="button"
-              aria-pressed={skin === s.key}
-              onClick={() => chooseSkin(s.key)}
-              className={`rounded-lg px-3 py-1.5 text-[13px] font-bold ${
-                skin === s.key ? "bg-accent text-white" : "bg-raised text-fg-2 hover:bg-raised-hover"
-              }`}
-            >
-              {s.label}
-            </button>
-          ))}
-        </div>
+        <StageSkinPicker options={STAGE_SKINS} value={skin} onChange={chooseSkin} />
         <canvas
           ref={canvasRef}
           className={`w-full rounded-xl border ${

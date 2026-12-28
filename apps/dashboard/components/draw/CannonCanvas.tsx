@@ -5,32 +5,36 @@ import type { DrawCandidate } from "@lolpamin/core";
 import { createCannonSound, type CannonSound } from "@/lib/draw/cannon-sound";
 import { frameBudget } from "@/lib/draw/speed";
 import type { PlaybackAnimator } from "./animator";
+import {
+  AIM_MS,
+  FIRE_MS,
+  FLASH_MS,
+  HEIGHT,
+  SHOW_MS,
+  clamp01,
+  loadedCount,
+  recoilOffset,
+  scene,
+  shotAt,
+  statusText,
+  type Phase,
+  type Scene,
+} from "./cannon-stage";
+import { drawSunny } from "./cannon-sunny";
+import { StageSkinPicker, useStageSkin, type StageSkinOption } from "./StageSkinPicker";
 
 // 06 is the 대포뽑기 (cannon draw) from HJPyo/RandomSeqGenerator: a cannon sits
 // between two hills, fires one ball per draw, and the ball shrinks as it flies
 // off into the distance carrying the drawn name. The winner is still picked by
 // the crypto-uniform state machine before the shot — the reference shuffles its
 // sequence up front for the same reason — so the animation only plays it back.
-const HEIGHT = 420;
-const AIM_MS = 320;
-const FIRE_MS = 900;
-const SHOW_MS = 800;
-const FLASH_MS = 130;
-const BALL_RADIUS = 34;
 const MAX_AMMO_DOTS = 12;
 
-type Phase =
-  | { kind: "idle" }
-  | { kind: "aim"; start: number; end: number; winner: DrawCandidate }
-  | { kind: "fire"; start: number; end: number; winner: DrawCandidate }
-  | { kind: "show"; until: number; label: string };
-
-interface Scene {
-  width: number;
-  muzzle: { x: number; y: number };
-  pivot: { x: number; y: number };
-  angle: number;
-}
+type StageSkin = "sunny" | "classic";
+const STAGE_SKINS: readonly StageSkinOption<StageSkin>[] = [
+  { key: "sunny", label: "화창한 언덕" },
+  { key: "classic", label: "클래식" },
+];
 
 export const CannonCanvas = forwardRef<
   PlaybackAnimator,
@@ -46,6 +50,9 @@ export const CannonCanvas = forwardRef<
     // 배속만큼 빠르게 흐르므로, 단계 도중에 배속을 바꿔도 다음 프레임부터 바로 먹는다.
     const clockRef = useRef(0);
     const speedRef = useRef(speed);
+    const [skin, chooseSkin] = useStageSkin("lolpamin.draw.cannon-skin", STAGE_SKINS);
+    const skinRef = useRef(skin);
+    skinRef.current = skin;
     const soundRef = useRef<CannonSound | null>(null);
 
     function settle() {
@@ -95,6 +102,7 @@ export const CannonCanvas = forwardRef<
 
       let frame = 0;
       let lastNow: number | null = null;
+      const still = window.matchMedia("(prefers-reduced-motion: reduce)").matches;
       const dpr = window.devicePixelRatio || 1;
 
       function resize() {
@@ -129,7 +137,17 @@ export const CannonCanvas = forwardRef<
           settle();
         }
 
-        draw(ctx!, scene(widthRef.current), poolRef.current, phaseRef.current, now);
+        const view = scene(widthRef.current);
+        if (skinRef.current === "sunny") {
+          drawSunny(ctx!, view, {
+            poolSize: poolRef.current.length,
+            phase: phaseRef.current,
+            now,
+            sceneryTime: still ? 0 : realNow,
+          });
+        } else {
+          draw(ctx!, view, poolRef.current, phaseRef.current, now);
+        }
         frame = requestAnimationFrame(step);
       }
 
@@ -142,31 +160,19 @@ export const CannonCanvas = forwardRef<
     }, []);
 
     return (
-      <canvas
-        ref={canvasRef}
-        style={{ height: HEIGHT }}
-        className="w-full rounded-xl border border-white/[.07] bg-[#12161F]"
-      />
+      <div>
+        <StageSkinPicker options={STAGE_SKINS} value={skin} onChange={chooseSkin} />
+        <canvas
+          ref={canvasRef}
+          style={{ height: HEIGHT }}
+          className={`w-full rounded-xl border ${
+            skin === "sunny" ? "border-[#8FD3FF] bg-[#86D0FF]" : "border-white/[.07] bg-[#12161F]"
+          }`}
+        />
+      </div>
     );
   }
 );
-
-// The cannon sits on the left hill and fires up and to the right, so the ball
-// has the whole sky to shrink into.
-function scene(width: number): Scene {
-  const angle = -Math.PI / 3.4;
-  const pivot = { x: width * 0.26, y: HEIGHT - 88 };
-  const barrelLength = 92;
-  return {
-    width,
-    pivot,
-    angle,
-    muzzle: {
-      x: pivot.x + Math.cos(angle) * barrelLength,
-      y: pivot.y + Math.sin(angle) * barrelLength,
-    },
-  };
-}
 
 function draw(
   ctx: CanvasRenderingContext2D,
@@ -181,10 +187,7 @@ function draw(
 
   const recoil = recoilOffset(phase, now);
   drawCannon(ctx, s, recoil);
-  // The screen commits a pick only after its name has been shown, so the ball in
-  // flight is still in the pool until then.
-  const fired = phase.kind === "fire" || phase.kind === "show" ? 1 : 0;
-  drawAmmo(ctx, s, pool.length - fired);
+  drawAmmo(ctx, s, loadedCount(pool.length, phase));
 
   if (phase.kind === "fire") {
     const t = clamp01((now - phase.start) / (phase.end - phase.start));
@@ -196,11 +199,7 @@ function draw(
   ctx.textBaseline = "middle";
   ctx.fillStyle = "#6E7889";
   ctx.font = "600 11.5px system-ui, sans-serif";
-  ctx.fillText(
-    phase.kind === "idle" ? `장전 ${pool.length}발 · 뽑기를 누르면 발사` : "발사!",
-    s.width / 2,
-    22
-  );
+  ctx.fillText(statusText(pool.length, phase), s.width / 2, 22);
 
   if (phase.kind === "show") {
     ctx.fillStyle = "rgba(14,17,23,.78)";
@@ -300,14 +299,8 @@ function drawMuzzleFlash(ctx: CanvasRenderingContext2D, s: Scene): void {
   ctx.fill();
 }
 
-// The shot follows a shallow arc to the upper right and shrinks as it goes, the
-// way the reference shrinks its ball to simulate distance.
 function drawShot(ctx: CanvasRenderingContext2D, s: Scene, winner: DrawCandidate, t: number): void {
-  const targetX = s.width * 0.82;
-  const targetY = 74;
-  const x = lerp(s.muzzle.x, targetX, t);
-  const y = lerp(s.muzzle.y, targetY, t) - Math.sin(t * Math.PI) * 46;
-  const radius = BALL_RADIUS * (1 - 0.62 * t);
+  const { x, y, radius } = shotAt(s, t);
 
   const skin = ctx.createRadialGradient(x - radius * 0.35, y - radius * 0.4, radius * 0.2, x, y, radius);
   skin.addColorStop(0, "#8FD98C");
@@ -322,18 +315,6 @@ function drawShot(ctx: CanvasRenderingContext2D, s: Scene, winner: DrawCandidate
   ctx.fillStyle = "#F5D76E";
   ctx.font = `700 ${Math.max(9, radius * 0.42)}px system-ui, sans-serif`;
   ctx.fillText(fit(ctx, winner.label, radius * 1.9), x, y - radius - 12);
-}
-
-function recoilOffset(phase: Phase, now: number): number {
-  if (phase.kind === "aim") {
-    return 10 * clamp01((now - phase.start) / (phase.end - phase.start));
-  }
-  if (phase.kind === "fire") {
-    // Snap forward on the shot, then ease back over the first third of the flight.
-    const t = clamp01((now - phase.start) / (phase.end - phase.start));
-    return 10 * Math.max(0, 1 - t * 3);
-  }
-  return 0;
 }
 
 function roundedRect(
@@ -358,12 +339,4 @@ function fit(ctx: CanvasRenderingContext2D, label: string, maxWidth: number): st
   let cut = label;
   while (cut.length > 1 && ctx.measureText(`${cut}…`).width > maxWidth) cut = cut.slice(0, -1);
   return `${cut}…`;
-}
-
-function lerp(from: number, to: number, t: number): number {
-  return from + (to - from) * t;
-}
-
-function clamp01(value: number): number {
-  return Math.min(1, Math.max(0, value));
 }
