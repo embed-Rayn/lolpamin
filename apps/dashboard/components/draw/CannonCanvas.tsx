@@ -2,6 +2,7 @@
 
 import { forwardRef, useEffect, useImperativeHandle, useRef } from "react";
 import type { DrawCandidate } from "@lolpamin/core";
+import { createCannonSound, type CannonSound } from "@/lib/draw/cannon-sound";
 import { frameBudget } from "@/lib/draw/speed";
 import type { PlaybackAnimator } from "./animator";
 
@@ -45,6 +46,7 @@ export const CannonCanvas = forwardRef<
     // 배속만큼 빠르게 흐르므로, 단계 도중에 배속을 바꿔도 다음 프레임부터 바로 먹는다.
     const clockRef = useRef(0);
     const speedRef = useRef(speed);
+    const soundRef = useRef<CannonSound | null>(null);
 
     function settle() {
       phaseRef.current = { kind: "idle" };
@@ -54,6 +56,8 @@ export const CannonCanvas = forwardRef<
 
     useImperativeHandle(ref, () => ({
       play(winner) {
+        soundRef.current ??= createCannonSound();
+        soundRef.current.unlock();
         const now = clockRef.current;
         phaseRef.current = { kind: "aim", start: now, end: now + AIM_MS, winner };
         return new Promise<void>((resolve) => {
@@ -72,6 +76,14 @@ export const CannonCanvas = forwardRef<
     useEffect(() => {
       speedRef.current = speed;
     }, [speed]);
+
+    useEffect(
+      () => () => {
+        soundRef.current?.dispose();
+        soundRef.current = null;
+      },
+      []
+    );
 
     useEffect(() => {
       const canvas = canvasRef.current;
@@ -110,6 +122,7 @@ export const CannonCanvas = forwardRef<
             end: now + FIRE_MS,
             winner: phase.winner,
           };
+          soundRef.current?.fire();
         } else if (phase.kind === "fire" && now >= phase.end) {
           phaseRef.current = { kind: "show", until: now + SHOW_MS, label: phase.winner.label };
         } else if (phase.kind === "show" && now >= phase.until) {
@@ -168,7 +181,10 @@ function draw(
 
   const recoil = recoilOffset(phase, now);
   drawCannon(ctx, s, recoil);
-  drawAmmo(ctx, s, pool.length);
+  // The screen commits a pick only after its name has been shown, so the ball in
+  // flight is still in the pool until then.
+  const fired = phase.kind === "fire" || phase.kind === "show" ? 1 : 0;
+  drawAmmo(ctx, s, pool.length - fired);
 
   if (phase.kind === "fire") {
     const t = clamp01((now - phase.start) / (phase.end - phase.start));

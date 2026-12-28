@@ -105,7 +105,9 @@ export function DrawScreen({
   const active = state ?? createDrawState(setupCandidates);
   const remaining = remainingCandidates(active);
   const drawn = drawnCandidates(active);
-  const locked = drawn.length > 0;
+  // Also locked mid-animation: the first pick is not in the state until it is revealed,
+  // and editing the setup under it would be thrown away by that commit.
+  const locked = drawn.length > 0 || isAnimating;
   // Team draw runs the whole field in one go (one marble race, or one cannon
   // volley), so there is nothing to undo one pick at a time — reset is the only
   // way back.
@@ -126,15 +128,15 @@ export function DrawScreen({
     try {
       if (teamMode && variant === "cannon") {
         // The cannon has no race: fire once per candidate until the pool is
-        // empty, committing each pick as it lands so the table fills in live.
+        // empty, committing each pick once its name has shown so the table fills in live.
         // Draw order is the seat order assignTeams alternates over.
         let current = active;
         for (;;) {
           const result = drawNext(current, secureNextIndex);
           if (!result) break;
           current = result.state;
-          setState(current);
           await playbackRef.current?.play(result.picked);
+          setState(current);
         }
         return;
       }
@@ -157,8 +159,9 @@ export function DrawScreen({
       }
       const result = drawNext(active, secureNextIndex);
       if (!result) return;
-      setState(result.state);
+      // Committed after the reveal, so the result list never gives the name away early.
       await playbackRef.current?.play(result.picked);
+      setState(result.state);
     } finally {
       setIsAnimating(false);
     }
