@@ -1,4 +1,5 @@
 import type { Prisma, PrismaClient } from "@lolpamin/db";
+import { seedUnplayedRatings } from "./seed-rating";
 
 // 활동 기록은 병합할 때 옮기지 않으므로, 한 회원의 진짜 마지막 활동은 자기 로그와
 // 아직 자기에게 붙어 있는 묘비들의 로그를 함께 봐야 나온다.
@@ -35,7 +36,11 @@ export const RELEASE_MEMBER_ERRORS = {
   notATombstone: "흡수되지 않은 회원이라 연결을 끊을 수 없습니다.",
 } as const;
 
-/** 흡수를 되돌린다. 묘비를 다시 활성 회원으로 만들고 양쪽 lastActiveAt을 다시 계산한다. */
+/**
+ * 흡수를 되돌린다. 묘비를 다시 활성 회원으로 만들고 양쪽 lastActiveAt을 다시 계산한다.
+ * 양쪽의 점수도 0판인 모드는 자기 산정티어의 시작 점수로 맞춘다 — 리셋은 묘비를 건너뛰므로
+ * 그대로 두면 리셋 전에 흡수된 묘비가 옛 기준의 점수로 되살아난다.
+ */
 export async function releaseMember(prisma: PrismaClient, tombstoneId: string): Promise<void> {
   await prisma.$transaction(
     async (tx) => {
@@ -61,6 +66,7 @@ export async function releaseMember(prisma: PrismaClient, tombstoneId: string): 
 
       await recomputeLastActiveAt(tx, tombstoneId);
       await recomputeLastActiveAt(tx, survivorId);
+      await seedUnplayedRatings(tx, [tombstoneId, survivorId], { evenAfterSoftReset: true });
     },
     { timeout: 20000 },
   );

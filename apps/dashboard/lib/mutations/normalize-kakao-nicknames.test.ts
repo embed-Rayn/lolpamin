@@ -426,4 +426,43 @@ describe("normalizeKakaoNicknames", () => {
     await expect(normalizeKakaoNicknames(prisma)).rejects.toThrow("디스코드 연동이 2명 이상입니다");
     expect(await prisma.member.count({ where: { mergedIntoId: null } })).toBe(2);
   });
+
+  it("restarts a survivor with no game from the tier it inherits", async () => {
+    const survivor = await prisma.member.create({ data: { kakaoNickname: "홍길동/90/테스트#KR1", discordUserId: "d-1" } });
+    await prisma.member.create({ data: { kakaoNickname: "홍길동/90/테 스트#KR1", tier: "DIAMOND_4" } });
+
+    await normalizeKakaoNicknames(prisma);
+
+    expect(await prisma.member.findUniqueOrThrow({ where: { id: survivor.id } })).toMatchObject({
+      mmr: 1240, mmrSigma: 250, aramMmr: 1240, aramMmrSigma: 250,
+    });
+  });
+
+  it("keeps the rating and sigma of a survivor that has played", async () => {
+    const survivor = await prisma.member.create({
+      data: { kakaoNickname: "홍길동/90/테스트#KR1", discordUserId: "d-1", mmr: 1333, mmrSigma: 90 },
+    });
+    await prisma.member.create({ data: { kakaoNickname: "홍길동/90/테 스트#KR1", tier: "DIAMOND_4" } });
+    await prisma.gameResult.create({
+      data: {
+        playedAt: new Date("2026-08-10T00:00:00Z"),
+        winner: "BLUE",
+        participants: { create: { memberId: survivor.id, team: "BLUE", mmrBefore: 1200, mmrAfter: 1333 } },
+      },
+    });
+
+    await normalizeKakaoNicknames(prisma);
+
+    expect(await prisma.member.findUniqueOrThrow({ where: { id: survivor.id } })).toMatchObject({
+      tier: "DIAMOND_4", mmr: 1333, mmrSigma: 90,
+    });
+  });
+
+  it("leaves the rating of a member that merged with nobody alone", async () => {
+    const member = await prisma.member.create({ data: { kakaoNickname: "홍길동/90/테스트#KR1(메모)", mmr: 1333 } });
+
+    await normalizeKakaoNicknames(prisma);
+
+    expect((await prisma.member.findUniqueOrThrow({ where: { id: member.id } })).mmr).toBe(1333);
+  });
 });

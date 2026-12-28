@@ -1,5 +1,6 @@
 import type { Member, PrismaClient } from "@lolpamin/db";
 import { kakaoMatchKey, normalizeKakaoNickname, realNameFromKakaoNickname } from "@lolpamin/core";
+import { seedUnplayedRatings } from "./seed-rating";
 
 export interface MergedPair {
   survivorId: string;
@@ -142,7 +143,8 @@ export async function normalizeKakaoNicknames(prisma: PrismaClient): Promise<Nor
           });
         }
 
-        // mmr은 생존자 값을 유지한다 — 경기 기록에서 계산된 값이라 병합으로 만들어낼 수 없다.
+        // 뛴 적이 있는 생존자의 mmr과 σ는 유지한다 — 경기 기록에서 계산된 값이라 병합으로 만들어낼
+        // 수 없다. 0판인 생존자는 아래 seedUnplayedRatings가 물려받은 티어에 맞춘다.
         const nextLastActiveAt = latest([survivor.lastActiveAt, ...losers.map((l) => l.lastActiveAt)]);
         const nextRealName = survivor.realName ?? losers.find((l) => l.realName !== null)?.realName ?? null;
         const nextAge = survivor.age ?? losers.find((l) => l.age !== null)?.age ?? null;
@@ -193,6 +195,9 @@ export async function normalizeKakaoNicknames(prisma: PrismaClient): Promise<Nor
             },
           });
         }
+
+        // 합친 것이 없는 그룹은 티어도 판수도 그대로라 맞출 것이 없다.
+        if (losers.length > 0) await seedUnplayedRatings(tx, [survivor.id]);
       }
 
       const blankRealNames = await tx.member.findMany({

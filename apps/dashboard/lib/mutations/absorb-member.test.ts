@@ -305,4 +305,27 @@ describe("absorbMember", () => {
     const refreshed = await prisma.member.findUniqueOrThrow({ where: { id: survivor.id } });
     expect(refreshed.lastActiveAt).toEqual(new Date("2026-09-05T12:00:00Z"));
   });
+
+  it("restarts a survivor with no game from the tier it inherits", async () => {
+    const loser = await prisma.member.create({ data: { kakaoNickname: "홍길동/90/테스트#KR1", tier: "DIAMOND_4" } });
+    const survivor = await prisma.member.create({ data: { discordUserId: "d-7" } });
+
+    await absorbMember(prisma, loser.id, survivor.id);
+
+    expect(await prisma.member.findUniqueOrThrow({ where: { id: survivor.id } })).toMatchObject({
+      mmr: 1240, mmrSigma: 250, aramMmr: 1240, aramMmrSigma: 250,
+    });
+  });
+
+  it("keeps the rating and sigma of a survivor that has played", async () => {
+    const loser = await prisma.member.create({ data: { kakaoNickname: "홍길동/90/테스트#KR1", tier: "DIAMOND_4" } });
+    const survivor = await prisma.member.create({ data: { discordUserId: "d-8", mmr: 1333, mmrSigma: 90 } });
+    await recordGame(new Date("2026-09-05T12:00:00Z"), [survivor.id]);
+
+    await absorbMember(prisma, loser.id, survivor.id);
+
+    expect(await prisma.member.findUniqueOrThrow({ where: { id: survivor.id } })).toMatchObject({
+      tier: "DIAMOND_4", mmr: 1333, mmrSigma: 90,
+    });
+  });
 });

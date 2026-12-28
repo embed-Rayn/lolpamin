@@ -1,4 +1,4 @@
-import type { PrismaClient } from "@lolpamin/db";
+import type { Prisma, PrismaClient } from "@lolpamin/db";
 
 /**
  * 판/승/패에 세는 경기를 고르는 GameResult 조건.
@@ -28,7 +28,9 @@ export interface CountedGameFilter extends BaselineGameFilter {
 }
 
 /** Live games after the latest reset, of any kind — for stats, which tournament games belong in. */
-export async function getBaselineGameFilter(prisma: PrismaClient): Promise<BaselineGameFilter> {
+export async function getBaselineGameFilter(
+  prisma: PrismaClient | Prisma.TransactionClient,
+): Promise<BaselineGameFilter> {
   const latest = await prisma.ratingReset.findFirst({
     orderBy: { resetAt: "desc" },
     select: { resetAt: true },
@@ -38,6 +40,8 @@ export async function getBaselineGameFilter(prisma: PrismaClient): Promise<Basel
   return { cancelledAt: null, createdAt: { gt: latest.resetAt } };
 }
 
-export async function getCountedGameFilter(prisma: PrismaClient): Promise<CountedGameFilter> {
+export async function getCountedGameFilter(
+  prisma: PrismaClient | Prisma.TransactionClient,
+): Promise<CountedGameFilter> {
   return { ...(await getBaselineGameFilter(prisma)), kind: "INTERNAL" };
 }
