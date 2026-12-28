@@ -1,5 +1,6 @@
 import type { Member, PrismaClient } from "@lolpamin/db";
 import { kakaoMatchKey, normalizeKakaoNickname, realNameFromKakaoNickname } from "@lolpamin/core";
+import { inheritPlayedRatings } from "./inherit-rating";
 import { seedUnplayedRatings } from "./seed-rating";
 
 export interface MergedPair {
@@ -126,6 +127,9 @@ export async function normalizeKakaoNicknames(prisma: PrismaClient): Promise<Nor
         // 형태(괄호 메모를 뗀 것)를 그대로 들고 간다.
         const survivorNickname = normalizeKakaoNickname(survivor.kakaoNickname!);
 
+        // 묘비가 되기 전의 판수로 판단해야 해서 먼저 부른다.
+        await inheritPlayedRatings(tx, survivor.id, losers.map((l) => l.id));
+
         for (const loser of losers) {
           // 활동기록을 옮기지 않고 묘비에 남긴다 — 연결을 끊으면 기록도 함께
           // 돌아가야 하고, 그래야 되돌리기가 mergedIntoId 한 줄로 끝난다.
@@ -143,8 +147,8 @@ export async function normalizeKakaoNicknames(prisma: PrismaClient): Promise<Nor
           });
         }
 
-        // 뛴 적이 있는 생존자의 mmr과 σ는 유지한다 — 경기 기록에서 계산된 값이라 병합으로 만들어낼
-        // 수 없다. 0판인 생존자는 아래 seedUnplayedRatings가 물려받은 티어에 맞춘다.
+        // mmr과 σ는 여기서 쓰지 않는다. 뛴 적이 있는 생존자는 자기 값을 지키고, 아니면 위에서
+        // 흡수 대상의 값을 받았거나 아래 seedUnplayedRatings가 물려받은 티어에 맞춘다.
         const nextLastActiveAt = latest([survivor.lastActiveAt, ...losers.map((l) => l.lastActiveAt)]);
         const nextRealName = survivor.realName ?? losers.find((l) => l.realName !== null)?.realName ?? null;
         const nextAge = survivor.age ?? losers.find((l) => l.age !== null)?.age ?? null;

@@ -1,4 +1,5 @@
 import type { PrismaClient } from "@lolpamin/db";
+import { getCountedGameFilter } from "../queries/counted-games";
 import { ratingField, sigmaField } from "../rating-field";
 import { seedUnplayedRatings } from "./seed-rating";
 
@@ -92,6 +93,7 @@ export async function cancelGameResult(
 
     const field = ratingField(game.mode);
     const deviationField = sigmaField(game.mode);
+    const countedGame = await getCountedGameFilter(tx);
     for (const participant of game.participants) {
       await tx.member.update({
         where: { id: participant.memberId },
@@ -100,6 +102,26 @@ export async function cancelGameResult(
           ...(participant.sigmaBefore !== null && { [deviationField]: participant.sigmaBefore }),
         },
       });
+
+      // normalizeKakaoNicknames는 경기를 묘비에 남긴 채 점수만 생존자에게 넘긴다
+      // (inheritPlayedRatings). 그 점수에는 이 판이 들어 있으므로 생존자도 함께 되돌린다.
+      // 이 판이 가장 최근 판이라, 물려받은 생존자의 점수는 아직 이 판의 mmrAfter 그대로이고
+      // 자기 경기는 없다. 자기 경기가 있으면 자기 점수를 지킨 생존자라 건드리지 않는다.
+      const survivorId = participant.member.mergedIntoId;
+      if (survivorId !== null) {
+        await tx.member.updateMany({
+          where: {
+            id: survivorId,
+            [field]: participant.mmrAfter,
+            [deviationField]: participant.sigmaAfter ?? undefined,
+            participants: { none: { absorbedFromId: null, gameResult: { ...countedGame, mode: game.mode } } },
+          },
+          data: {
+            [field]: participant.mmrBefore,
+            ...(participant.sigmaBefore !== null && { [deviationField]: participant.sigmaBefore }),
+          },
+        });
+      }
     }
 
     // 참가 기록은 지우지 않는다. 취소된 뒤에도 누가 뛰었고 점수가 어떻게 움직였는지가

@@ -233,13 +233,17 @@ describe("releaseMember", () => {
     const survivor = await prisma.member.create({ data: { discordUserId: "d-10", tier: "DIAMOND_4", mmr: 1300 } });
     await recordGame(new Date("2026-09-05T12:00:00Z"), [loser.id]);
     await absorbMember(prisma, loser.id, survivor.id);
-    expect((await prisma.member.findUniqueOrThrow({ where: { id: survivor.id } })).mmr).toBe(1300);
+    expect(await prisma.member.findUniqueOrThrow({ where: { id: survivor.id } })).toMatchObject({
+      mmr: 1400, mmrSigma: 90, aramMmr: 1240, aramMmrSigma: 250,
+    });
 
     await releaseMember(prisma, loser.id);
 
     expect(await prisma.member.findUniqueOrThrow({ where: { id: loser.id } })).toMatchObject({
       mmr: 1400, mmrSigma: 90, aramMmr: 1120,
     });
-    expect((await prisma.member.findUniqueOrThrow({ where: { id: survivor.id } })).mmr).toBe(1240);
+    expect(await prisma.member.findUniqueOrThrow({ where: { id: survivor.id } })).toMatchObject({
+      mmr: 1240, mmrSigma: 250, aramMmr: 1240, aramMmrSigma: 250,
+    });
   });
 });

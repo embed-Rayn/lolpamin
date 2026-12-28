@@ -88,7 +88,11 @@ change a tier or bring a mode back to 0 games call it at the end of their own tr
 (`absorbMember`, `normalizeKakaoNicknames`), `releaseMember` and `cancelGameResult`. A reset, which also takes everyone to 0
 games, does not call it: it writes every active member's ratings itself (below).
 One counted game, a tombstone's included, and a tier edit no
-longer moves that mode. The exception: after a **soft** reset, members who already existed keep their rating at 0 games,
+longer moves that mode. **Linking keeps an earned rating**, again per mode: before the rows are moved, a survivor with no
+counted game (its tombstones included) takes the rating and σ of the absorbed row that has some, the one with the most
+counted games if there are several, ties by id (`inheritPlayedRatings`). A survivor with a counted game keeps its own, and
+with no game on either side the seeding above decides. The tombstone keeps its values, so a release gives them back and
+re-seeds a survivor left with 0 games. The exception: after a **soft** reset, members who already existed keep their rating at 0 games,
 because it was carried over from last season. A release ignores that exception, since a reset skips tombstones and theirs is
 a stale rating, not a carried-over one.
 
@@ -238,7 +242,8 @@ A consequence: `cancelGameResult` refuses a game entered at or before the newest
 member's old score. Right after a reset nothing is cancellable, which is correct. A cancel
 restores `mmrBefore` and `sigmaBefore` as stored, never recomputed (a null `sigmaBefore` leaves σ
 alone), and then a member left with 0 games goes to their current tier's start rating, because
-`mmrBefore` would be the old tier's if it was edited in between. After a soft reset the seeding
+`mmrBefore` would be the old tier's if it was edited in between. A game that `normalizeKakaoNicknames` left on a
+tombstone also comes back out of the survivor's rating if that rating was inherited from there. After a soft reset the seeding
 exception above applies here too: a member who existed before it keeps the restored values.
 
 `/events` (공지사항, the one item of the 이벤트 sidebar group) is a poster board: admins write, everyone reads. A post is

@@ -392,12 +392,80 @@ describe("cancelGameResult", () => {
     });
     const opponent = await createLinkedMember(1200);
     const game = await playGame([duplicate], [opponent], "BLUE");
+    const { mmr, mmrSigma } = await ratingsOf(duplicate.id);
+    expect(mmr).toBeGreaterThan(1200);
     await normalizeKakaoNicknames(prisma);
-    expect(await mmrOf(survivor.id)).toBe(1200); // the tombstone's game counts, so not re-seeded yet
+    // The tombstone's game counts, so the survivor holds the rating it earned.
+    expect(await ratingsOf(survivor.id)).toMatchObject({ mmr, mmrSigma });
 
     await cancelGameResult(prisma, game.gameResultId, null);
 
     expect(await ratingsOf(survivor.id)).toMatchObject({ mmr: 1240, mmrSigma: 250 });
+  });
+
+  async function createDuplicates() {
+    const survivor = await createLinkedMember(1200);
+    await prisma.member.update({ where: { id: survivor.id }, data: { kakaoNickname: "홍길동/90/테스트#KR1" } });
+    const duplicate = await prisma.member.create({ data: { kakaoNickname: "홍길동/90/테 스트#KR1" } });
+    await prisma.riotAccount.create({
+      data: { memberId: duplicate.id, puuid: "puuid-dup", gameName: "테스트", tagLine: "KR1", lastSeenAt: new Date() },
+    });
+    return { survivor, duplicate, opponent: await createLinkedMember(1200) };
+  }
+
+  it("takes a cancelled tombstone game back out of the rating the survivor inherited", async () => {
+    const { survivor, duplicate, opponent } = await createDuplicates();
+    await playGame([duplicate], [opponent], "BLUE");
+    const afterFirst = await ratingsOf(duplicate.id);
+    const second = await playGame([duplicate], [opponent], "BLUE");
+    const afterSecond = await ratingsOf(duplicate.id);
+    await normalizeKakaoNicknames(prisma);
+    expect(await ratingsOf(survivor.id)).toEqual(afterSecond);
+
+    await cancelGameResult(prisma, second.gameResultId, null);
+
+    expect(await ratingsOf(survivor.id)).toEqual(afterFirst);
+    expect(await ratingsOf(duplicate.id)).toEqual(afterFirst);
+  });
+
+  // Both won one game as newcomers against an unrated side, so their ratings are identical.
+  it("leaves a survivor's own rating alone when a tombstone game is cancelled", async () => {
+    const { survivor, duplicate, opponent } = await createDuplicates();
+    const other = await createLinkedMember(1200);
+    await playGame([survivor], [other], "BLUE");
+    const own = await ratingsOf(survivor.id);
+    const game = await playGame([duplicate], [opponent], "BLUE");
+    expect(await ratingsOf(duplicate.id)).toEqual(own);
+    await normalizeKakaoNicknames(prisma);
+
+    await cancelGameResult(prisma, game.gameResultId, null);
+
+    expect(await ratingsOf(survivor.id)).toEqual(own);
+  });
+
+  it("unwinds a moved game once the link is released", async () => {
+    const kakaoOnly = await prisma.member.create({ data: { kakaoNickname: "홍길동/90/테스트#KR1", tier: "GOLD_4", mmr: 1120 } });
+    await prisma.riotAccount.create({
+      data: { memberId: kakaoOnly.id, puuid: "puuid-moved", gameName: "테스트", tagLine: "KR1", lastSeenAt: new Date() },
+    });
+    const opponent = await createLinkedMember(1200);
+    const survivor = await prisma.member.create({ data: { discordUserId: "d-late", tier: "DIAMOND_4", mmr: 1240 } });
+    const moved = await playGame([kakaoOnly], [opponent], "BLUE");
+    const earned = await ratingsOf(kakaoOnly.id);
+    await absorbMember(prisma, kakaoOnly.id, survivor.id);
+    const later = await playGame([survivor], [opponent], "BLUE");
+
+    await cancelGameResult(prisma, later.gameResultId, null);
+    expect(await ratingsOf(survivor.id)).toMatchObject({ mmr: earned.mmr, mmrSigma: earned.mmrSigma });
+    await expect(cancelGameResult(prisma, moved.gameResultId, null)).rejects.toThrow(
+      CANCEL_GAME_RESULT_ERRORS.absorbedParticipant,
+    );
+
+    await releaseMember(prisma, kakaoOnly.id);
+    expect(await ratingsOf(kakaoOnly.id)).toMatchObject({ mmr: earned.mmr, mmrSigma: earned.mmrSigma });
+    expect(await ratingsOf(survivor.id)).toMatchObject({ mmr: 1240, mmrSigma: 250 });
+    await cancelGameResult(prisma, moved.gameResultId, null);
+    expect(await ratingsOf(kakaoOnly.id)).toMatchObject({ mmr: 1120, mmrSigma: 250 });
   });
 });
 

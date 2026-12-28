@@ -1,5 +1,7 @@
 import type { GameMode } from "@lolpamin/db";
 
+export const RATING_MODES: GameMode[] = ["RIFT", "ARAM"];
+
 export function ratingField(mode: GameMode): "mmr" | "aramMmr" {
   return mode === "ARAM" ? "aramMmr" : "mmr";
 }

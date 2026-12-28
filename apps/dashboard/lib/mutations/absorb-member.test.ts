@@ -1,5 +1,5 @@
 import { afterAll, beforeEach, describe, expect, it } from "vitest";
-import { PrismaClient } from "@lolpamin/db";
+import { PrismaClient, type Prisma } from "@lolpamin/db";
 import { resetDatabase } from "@lolpamin/db/src/test-utils";
 import { absorbMember, ABSORB_MEMBER_ERRORS } from "./absorb-member";
 
@@ -326,6 +326,111 @@ describe("absorbMember", () => {
 
     expect(await prisma.member.findUniqueOrThrow({ where: { id: survivor.id } })).toMatchObject({
       tier: "DIAMOND_4", mmr: 1333, mmrSigma: 90,
+    });
+  });
+
+  describe("earned rating", () => {
+    const EARNED = { mmr: 1290, mmrSigma: 180.5, aramMmr: 1130, aramMmrSigma: 210.25 };
+
+    async function recordCounted(memberId: string, game: Partial<Prisma.GameResultUncheckedCreateInput> = {}) {
+      await prisma.gameResult.create({
+        data: {
+          playedAt: new Date("2026-09-05T12:00:00Z"),
+          winner: "BLUE",
+          ...game,
+          participants: { create: { memberId, team: "BLUE", mmrBefore: 1200, mmrAfter: 1230 } },
+        },
+      });
+    }
+
+    async function createPair() {
+      const loser = await prisma.member.create({
+        data: { kakaoNickname: "홍길동/90/테스트#KR1", tier: "DIAMOND_4", ...EARNED },
+      });
+      const survivor = await prisma.member.create({ data: { discordUserId: "d-earned" } });
+      return { loser, survivor };
+    }
+
+    async function ratingsOf(id: string) {
+      return prisma.member.findUniqueOrThrow({
+        where: { id },
+        select: { mmr: true, mmrSigma: true, aramMmr: true, aramMmrSigma: true },
+      });
+    }
+
+    it.each([
+      ["RIFT", { mmr: 1290, mmrSigma: 180.5, aramMmr: 1240, aramMmrSigma: 250 }],
+      ["ARAM", { mmr: 1240, mmrSigma: 250, aramMmr: 1130, aramMmrSigma: 210.25 }],
+    ] as const)("takes over the loser's %s rating and starts the other mode from the tier", async (mode, expected) => {
+      const { loser, survivor } = await createPair();
+      await recordCounted(loser.id, { mode });
+
+      await absorbMember(prisma, loser.id, survivor.id);
+
+      expect(await ratingsOf(survivor.id)).toEqual(expected);
+      expect(await ratingsOf(loser.id)).toEqual(EARNED);
+    });
+
+    it("keeps the survivor's own rating even when the loser has more games", async () => {
+      const { loser, survivor } = await createPair();
+      const own = { mmr: 1170, mmrSigma: 240.5, aramMmr: 1215, aramMmrSigma: 245.5 };
+      await prisma.member.update({ where: { id: survivor.id }, data: own });
+      for (const mode of ["RIFT", "ARAM"] as const) {
+        await recordCounted(survivor.id, { mode });
+        await recordCounted(loser.id, { mode });
+        await recordCounted(loser.id, { mode });
+      }
+
+      await absorbMember(prisma, loser.id, survivor.id);
+
+      expect(await ratingsOf(survivor.id)).toEqual(own);
+    });
+
+    it("counts games on the survivor's tombstones as the survivor's own", async () => {
+      const { loser, survivor } = await createPair();
+      const tombstone = await prisma.member.create({ data: { kakaoNickname: "옛닉", mergedIntoId: survivor.id } });
+      await prisma.member.update({ where: { id: survivor.id }, data: { mmr: 1170, mmrSigma: 240.5 } });
+      await recordCounted(tombstone.id);
+      await recordCounted(loser.id);
+
+      await absorbMember(prisma, loser.id, survivor.id);
+
+      expect(await ratingsOf(survivor.id)).toMatchObject({ mmr: 1170, mmrSigma: 240.5 });
+    });
+
+    it("counts games on the loser's tombstones as the loser's", async () => {
+      const { loser, survivor } = await createPair();
+      const tombstone = await prisma.member.create({ data: { kakaoNickname: "옛닉", mergedIntoId: loser.id } });
+      await recordCounted(tombstone.id);
+
+      await absorbMember(prisma, loser.id, survivor.id);
+
+      expect(await ratingsOf(survivor.id)).toMatchObject({ mmr: 1290, mmrSigma: 180.5 });
+    });
+
+    it("starts from the tier when none of the loser's games count", async () => {
+      const { loser, survivor } = await createPair();
+      await prisma.ratingReset.create({
+        data: { kind: "HARD", memberCount: 2, resetAt: new Date("2026-10-01T00:00:00Z") },
+      });
+      await recordCounted(loser.id, { createdAt: new Date("2026-09-06T00:00:00Z") });
+      await recordCounted(loser.id, { kind: "TOURNAMENT" });
+      await recordCounted(loser.id, { cancelledAt: new Date() });
+
+      await absorbMember(prisma, loser.id, survivor.id);
+
+      expect(await ratingsOf(survivor.id)).toEqual({ mmr: 1240, mmrSigma: 250, aramMmr: 1240, aramMmrSigma: 250 });
+    });
+
+    it("prefers a played rating over one carried through a SOFT reset", async () => {
+      const { loser, survivor } = await createPair();
+      await prisma.member.update({ where: { id: survivor.id }, data: { mmr: 1111, aramMmr: 1111 } });
+      await prisma.ratingReset.create({ data: { kind: "SOFT", memberCount: 2 } });
+      await recordCounted(loser.id, { createdAt: new Date(Date.now() + 1000) });
+
+      await absorbMember(prisma, loser.id, survivor.id);
+
+      expect(await ratingsOf(survivor.id)).toEqual({ mmr: 1290, mmrSigma: 180.5, aramMmr: 1111, aramMmrSigma: 250 });
     });
   });
 });

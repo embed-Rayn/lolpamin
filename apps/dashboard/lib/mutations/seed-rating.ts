@@ -1,9 +1,7 @@
 import type { GameMode, Prisma } from "@lolpamin/db";
 import { START_SIGMA, startRating } from "@lolpamin/core";
 import { getCountedGameFilter } from "../queries/counted-games";
-import { ratingField, sigmaField } from "../rating-field";
-
-const MODES: GameMode[] = ["RIFT", "ARAM"];
+import { RATING_MODES, ratingField, sigmaField } from "../rating-field";
 
 /**
  * 센 경기가 0판인 모드의 점수를 지금 산정티어의 시작 점수(σ 250)에 맞춘다. 한 판이라도
@@ -50,7 +48,7 @@ export async function seedUnplayedRatings(
   const countedGame = await getCountedGameFilter(tx);
   const rowIds = targets.flatMap((m) => [m.id, ...m.absorbed.map((a) => a.id)]);
   const playedIds = new Map<GameMode, Set<string>>();
-  for (const mode of MODES) {
+  for (const mode of RATING_MODES) {
     const rows = await tx.gameParticipant.findMany({
       where: { memberId: { in: rowIds }, gameResult: { ...countedGame, mode } },
       distinct: ["memberId"],
@@ -62,7 +60,7 @@ export async function seedUnplayedRatings(
   for (const member of targets) {
     const start = startRating(member.tier);
     const data: Prisma.MemberUpdateInput = {};
-    for (const mode of MODES) {
+    for (const mode of RATING_MODES) {
       const played = playedIds.get(mode)!;
       if (played.has(member.id) || member.absorbed.some((a) => played.has(a.id))) continue;
       if (member[ratingField(mode)] !== start) data[ratingField(mode)] = start;

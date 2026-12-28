@@ -1,4 +1,5 @@
 import type { Prisma, PrismaClient } from "@lolpamin/db";
+import { inheritPlayedRatings } from "./inherit-rating";
 import { seedUnplayedRatings } from "./seed-rating";
 
 function laterOf(a: Date | null, b: Date | null): Date | null {
@@ -88,8 +89,11 @@ export async function absorbMember(
       const survivorLastActiveAt = await effectiveLastActiveAt(tx, survivor.id, survivor.lastActiveAt);
       const loserLastActiveAt = await effectiveLastActiveAt(tx, loser.id, loser.lastActiveAt);
 
-      // 뛴 적이 있는 생존자의 mmr과 σ는 건드리지 않는다 — 경기 기록에서 계산된 값이라 병합으로
-      // 만들어낼 수 없다. 0판인 생존자는 아래 seedUnplayedRatings가 물려받은 티어에 맞춘다.
+      // 경기가 옮겨 가기 전의 판수로 판단해야 해서 이관보다 먼저 부른다.
+      await inheritPlayedRatings(tx, survivor.id, [loser.id]);
+
+      // mmr과 σ는 여기서 쓰지 않는다. 뛴 적이 있는 생존자는 자기 값을 지키고, 아니면 위에서
+      // 흡수 대상의 값을 받았거나 아래 seedUnplayedRatings가 물려받은 티어에 맞춘다.
       await tx.member.update({
         where: { id: survivor.id },
         data: {

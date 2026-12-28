@@ -458,6 +458,67 @@ describe("normalizeKakaoNicknames", () => {
     });
   });
 
+  describe("earned rating with several losers", () => {
+    async function recordGames(memberId: string, mode: "RIFT" | "ARAM", count: number) {
+      for (let i = 0; i < count; i++) {
+        await prisma.gameResult.create({
+          data: {
+            playedAt: new Date("2026-08-10T00:00:00Z"),
+            winner: "BLUE",
+            mode,
+            participants: { create: { memberId, team: "BLUE", mmrBefore: 1200, mmrAfter: 1230 } },
+          },
+        });
+      }
+    }
+
+    // Discord-linked first, so it survives; ids are fixed because they break ties.
+    async function createGroup() {
+      const survivor = await prisma.member.create({ data: { discordUserId: "d-1", kakaoNickname: "홍길동/90/본계#KR1" } });
+      const first = await prisma.member.create({
+        data: {
+          id: "00000000-0000-0000-0000-00000000000b", kakaoNickname: "홍길동/90/부계#KR1",
+          mmr: 1310, mmrSigma: 200.5, aramMmr: 1150, aramMmrSigma: 220.5,
+        },
+      });
+      const second = await prisma.member.create({
+        data: {
+          id: "00000000-0000-0000-0000-00000000000a", kakaoNickname: "홍길동/90/삼계#KR1",
+          mmr: 1260, mmrSigma: 190.5, aramMmr: 1170, aramMmrSigma: 230.5,
+        },
+      });
+      return { survivor, first, second };
+    }
+
+    it("takes each mode from the loser with the most counted games in it", async () => {
+      const { survivor, first, second } = await createGroup();
+      await recordGames(first.id, "RIFT", 1);
+      await recordGames(second.id, "RIFT", 2);
+      await recordGames(first.id, "ARAM", 1);
+
+      await normalizeKakaoNicknames(prisma);
+
+      expect(await prisma.member.findUniqueOrThrow({ where: { id: survivor.id } })).toMatchObject({
+        mmr: 1260, mmrSigma: 190.5, aramMmr: 1150, aramMmrSigma: 220.5,
+      });
+      expect(await prisma.member.findUniqueOrThrow({ where: { id: second.id } })).toMatchObject({
+        mergedIntoId: survivor.id, mmr: 1260, mmrSigma: 190.5,
+      });
+    });
+
+    it("breaks a tie by id", async () => {
+      const { survivor, first, second } = await createGroup();
+      await recordGames(first.id, "RIFT", 1);
+      await recordGames(second.id, "RIFT", 1);
+
+      await normalizeKakaoNicknames(prisma);
+
+      expect(await prisma.member.findUniqueOrThrow({ where: { id: survivor.id } })).toMatchObject({
+        mmr: 1260, mmrSigma: 190.5, aramMmr: 1200, aramMmrSigma: 250,
+      });
+    });
+  });
+
   it("leaves the rating of a member that merged with nobody alone", async () => {
     const member = await prisma.member.create({ data: { kakaoNickname: "홍길동/90/테스트#KR1(메모)", mmr: 1333 } });
 
