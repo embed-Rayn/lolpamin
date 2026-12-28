@@ -53,6 +53,17 @@ const ROLES = [
   "team-blue-soft",
   "team-red",
   "team-red-soft",
+  // /analytics tier bands, gold-and-below (1) to diamond-and-up (4), and the text on each
+  "tier-1",
+  "tier-2",
+  "tier-3",
+  "tier-4",
+  "tier-none",
+  "tier-on-1",
+  "tier-on-2",
+  "tier-on-3",
+  "tier-on-4",
+  "tier-on-none",
 ] as const;
 
 const config: Config = {

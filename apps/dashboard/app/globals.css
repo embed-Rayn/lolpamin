@@ -56,6 +56,17 @@
   --c-team-red-soft: 210 52 52;
   --c-purple-tint: 239 231 254;
   --c-discord: 88 101 242;
+  /* /analytics tier bands: one hue, the highest band standing out most from the surface. */
+  --c-tier-1: 132 185 243;
+  --c-tier-2: 81 156 237;
+  --c-tier-3: 35 112 205;
+  --c-tier-4: 15 74 150;
+  --c-tier-none: 163 174 194;
+  --c-tier-on-1: 11 11 11;
+  --c-tier-on-2: 11 11 11;
+  --c-tier-on-3: 255 255 255;
+  --c-tier-on-4: 255 255 255;
+  --c-tier-on-none: 11 11 11;
 
   --sidebar-bg: 255 255 255;
   --header-bg: 255 255 255;
@@ -103,6 +114,17 @@
   --c-team-red-soft: 200 50 50;
   --c-purple-tint: 246 233 255;
   --c-discord: 88 101 242;
+  /* /analytics tier bands: one hue, the highest band standing out most from the surface. */
+  --c-tier-1: 240 143 180;
+  --c-tier-2: 224 88 141;
+  --c-tier-3: 184 52 107;
+  --c-tier-4: 125 28 71;
+  --c-tier-none: 196 174 184;
+  --c-tier-on-1: 11 11 11;
+  --c-tier-on-2: 11 11 11;
+  --c-tier-on-3: 255 255 255;
+  --c-tier-on-4: 255 255 255;
+  --c-tier-on-none: 11 11 11;
 
   --sidebar-bg: 255 246 250;
   --header-bg: 255 246 250;
@@ -150,6 +172,17 @@
   --c-team-red-soft: 238 139 139;
   --c-purple-tint: 42 32 51;
   --c-discord: 88 101 242;
+  /* /analytics tier bands: one hue, the highest band standing out most from the surface. */
+  --c-tier-1: 29 95 180;
+  --c-tier-2: 51 140 237;
+  --c-tier-3: 127 181 245;
+  --c-tier-4: 196 222 252;
+  --c-tier-none: 122 132 152;
+  --c-tier-on-1: 255 255 255;
+  --c-tier-on-2: 11 11 11;
+  --c-tier-on-3: 11 11 11;
+  --c-tier-on-4: 11 11 11;
+  --c-tier-on-none: 11 11 11;
 
   --sidebar-bg: 18 22 31;
   --header-bg: 14 17 23;
