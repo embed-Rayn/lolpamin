@@ -9,10 +9,10 @@ export const data = new SlashCommandBuilder()
   .setDescription(`칼바람 MMR 상위 ${LEADERBOARD_SIZE}명을 보여줍니다`);
 
 export async function execute(interaction: ChatInputCommandInteraction): Promise<void> {
-  const entries = await getLeaderboard(prisma, LEADERBOARD_SIZE, "aramMmr");
+  const entries = await getLeaderboard(prisma, LEADERBOARD_SIZE, "ARAM");
 
   if (entries.length === 0) {
-    await interaction.reply("아직 등록된 회원이 없습니다.");
+    await interaction.reply("지금 순위에 오른 회원이 없습니다. 배치 10판을 마치고 최근 14일 안에 뛰면 올라갑니다.");
     return;
   }
 
