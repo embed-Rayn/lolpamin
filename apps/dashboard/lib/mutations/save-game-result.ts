@@ -1,6 +1,7 @@
 import type { GameKind, GameMode, Prisma, PrismaClient, Team } from "@lolpamin/db";
 import { calculateSkillGame, type SkillRating } from "@lolpamin/core";
 import { ratingField, sigmaField } from "../rating-field";
+import { lockRatings } from "./rating-lock";
 
 export interface SaveGameResultInput {
   playedAt: Date;
@@ -33,6 +34,8 @@ export async function saveGameResultTx(
   tx: Prisma.TransactionClient,
   input: SaveGameResultInput
 ): Promise<SaveGameResultOutput> {
+  await lockRatings(tx);
+
   const { playedAt, blueMemberIds, redMemberIds, winner, createdById = null, replayKey = null, mode = "RIFT" } = input;
   const kind = input.kind ?? "INTERNAL";
   const isInternal = kind === "INTERNAL";

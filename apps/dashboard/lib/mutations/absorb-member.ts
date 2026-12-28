@@ -1,5 +1,6 @@
 import type { Prisma, PrismaClient } from "@lolpamin/db";
 import { inheritPlayedRatings } from "./inherit-rating";
+import { lockRatings } from "./rating-lock";
 import { seedUnplayedRatings } from "./seed-rating";
 
 function laterOf(a: Date | null, b: Date | null): Date | null {
@@ -52,6 +53,8 @@ export async function absorbMember(
 ): Promise<void> {
   await prisma.$transaction(
     async (tx) => {
+      await lockRatings(tx);
+
       const loser = await tx.member.findUniqueOrThrow({ where: { id: loserId } });
 
       if (loser.mergedIntoId !== null) {

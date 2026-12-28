@@ -1,4 +1,5 @@
 import type { MemberTier, PrismaClient } from "@lolpamin/db";
+import { lockRatings } from "./rating-lock";
 import { seedUnplayedRatings } from "./seed-rating";
 
 /**
@@ -12,6 +13,7 @@ export async function updateMemberTier(
   tier: MemberTier,
 ): Promise<void> {
   await prisma.$transaction(async (tx) => {
+    await lockRatings(tx);
     await tx.member.update({ where: { id: memberId }, data: { tier } });
     await seedUnplayedRatings(tx, [memberId]);
   });

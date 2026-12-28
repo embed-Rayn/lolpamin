@@ -1,5 +1,6 @@
 import type { GameKind, GameMode, PrismaClient } from "@lolpamin/db";
 import { isReplayPuuid, type ReplayPlayer } from "@lolpamin/core";
+import { lockRatings } from "./rating-lock";
 import { saveGameResultTx, type SaveGameResultOutput } from "./save-game-result";
 import { SITE_SETTING_ID } from "../queries/site-theme";
 import { computeReplayKey } from "../replay-import/replay-key";
@@ -95,6 +96,9 @@ export async function saveReplayImport(
 
   return prisma.$transaction(
     async (tx) => {
+      // saveGameResultTx도 잠그지만, 그 전에 계정을 쓰므로 여기서 먼저 잠근다.
+      await lockRatings(tx);
+
       if (kind !== "INTERNAL") {
         const setting = await tx.siteSetting.findUnique({ where: { id: SITE_SETTING_ID } });
         if (!setting?.tournamentEnabled) throw new Error(SAVE_REPLAY_IMPORT_ERRORS.tournamentDisabled);

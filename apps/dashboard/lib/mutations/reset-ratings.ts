@@ -1,5 +1,6 @@
 import type { PrismaClient, RatingResetKind } from "@lolpamin/db";
 import { START_SIGMA, softResetRating, startRating } from "@lolpamin/core";
+import { lockRatings } from "./rating-lock";
 
 export interface ResetRatingsResult {
   count: number;
@@ -31,6 +32,8 @@ export async function resetAllRatings(
 ): Promise<ResetRatingsResult> {
   return prisma.$transaction(
     async (tx) => {
+      await lockRatings(tx);
+
       const members = await tx.member.findMany({
         where: { mergedIntoId: null },
         select: { id: true, tier: true, mmr: true, mmrSigma: true, aramMmr: true, aramMmrSigma: true },

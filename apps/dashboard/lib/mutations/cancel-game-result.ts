@@ -1,6 +1,7 @@
 import type { PrismaClient } from "@lolpamin/db";
 import { getCountedGameFilter } from "../queries/counted-games";
 import { ratingField, sigmaField } from "../rating-field";
+import { lockRatings } from "./rating-lock";
 import { seedUnplayedRatings } from "./seed-rating";
 
 // cancelGameResult가 의도적으로 던지는 안내 문구. 서버 액션은 이 목록에 있는 메시지만
@@ -53,6 +54,8 @@ export async function cancelGameResult(
   adminId: string | null,
 ): Promise<void> {
   await prisma.$transaction(async (tx) => {
+    await lockRatings(tx);
+
     const game = await tx.gameResult.findUnique({
       where: { id: gameResultId },
       include: { participants: { include: { member: { select: { mergedIntoId: true } } } } },

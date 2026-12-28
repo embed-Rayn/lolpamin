@@ -1,6 +1,7 @@
 import type { Member, PrismaClient } from "@lolpamin/db";
 import { kakaoMatchKey, normalizeKakaoNickname, realNameFromKakaoNickname } from "@lolpamin/core";
 import { inheritPlayedRatings } from "./inherit-rating";
+import { lockRatings } from "./rating-lock";
 import { seedUnplayedRatings } from "./seed-rating";
 
 export interface MergedPair {
@@ -60,6 +61,8 @@ function datesDiffer(a: Date | null, b: Date | null): boolean {
 export async function normalizeKakaoNicknames(prisma: PrismaClient): Promise<NormalizeResult> {
   return prisma.$transaction(
     async (tx) => {
+      await lockRatings(tx);
+
       // createdAt으로 정렬해 그룹핑·pickSurvivor의 tie-break가 결정적이도록 한다.
       // Postgres는 findMany의 행 순서를 보장하지 않으므로 명시하지 않으면 3자 이상
       // 충돌에서 어느 값이 승계될지가 실행마다 달라질 수 있다.

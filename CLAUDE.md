@@ -86,7 +86,9 @@ both score 0: an unranked member is unknown, not weak. As long as a member has n
 is **kept equal** to the start rating of the current tier, σ 250 (`seedUnplayedRatings`). The writes that can
 change a tier or bring a mode back to 0 games call it at the end of their own transaction: a tier edit, both merges
 (`absorbMember`, `normalizeKakaoNicknames`), `releaseMember` and `cancelGameResult`. A reset, which also takes everyone to 0
-games, does not call it: it writes every active member's ratings itself (below).
+games, does not call it: it writes every active member's ratings itself (below). Every transaction that writes a rating
+(those, the reset and both saves) calls `lockRatings` as its first statement, one advisory lock that runs them one at a
+time, because each reads ratings and then writes absolute values; a new rating write must do the same.
 One counted game, a tombstone's included, and a tier edit no
 longer moves that mode. **Linking keeps an earned rating**, again per mode: before the rows are moved, a survivor with no
 counted game (its tombstones included) takes the rating and σ of the absorbed row that has some, the one with the most

@@ -1,4 +1,5 @@
 import type { Prisma, PrismaClient } from "@lolpamin/db";
+import { lockRatings } from "./rating-lock";
 import { seedUnplayedRatings } from "./seed-rating";
 
 // 활동 기록은 병합할 때 옮기지 않으므로, 한 회원의 진짜 마지막 활동은 자기 로그와
@@ -44,6 +45,8 @@ export const RELEASE_MEMBER_ERRORS = {
 export async function releaseMember(prisma: PrismaClient, tombstoneId: string): Promise<void> {
   await prisma.$transaction(
     async (tx) => {
+      await lockRatings(tx);
+
       const tombstone = await tx.member.findUniqueOrThrow({ where: { id: tombstoneId } });
       if (tombstone.mergedIntoId === null) {
         throw new Error(RELEASE_MEMBER_ERRORS.notATombstone);
