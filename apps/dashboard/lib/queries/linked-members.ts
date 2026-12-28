@@ -11,6 +11,8 @@ export interface LinkedMemberOption {
   // 회원은 디코가 아예 없어 "(디코 없음)"이 된다.
   discordName: string;
   mmr: number;
+  // 협곡 점수의 불확실성. 내전 팀 빌더의 예상 점수 변화가 쓴다.
+  mmrSigma: number;
   wins: number;
   losses: number;
   // 팀짜기 화면이 쓰는 값. 점수는 저장하지 않고 tierScore로 계산한다.
@@ -73,6 +75,7 @@ export async function getLinkedMembers(): Promise<LinkedMemberOption[]> {
     name: getDisplayName(m),
     discordName: m.discordDisplayName ?? m.discordHandle ?? m.discordUserId ?? "(디코 없음)",
     mmr: m.mmr,
+    mmrSigma: m.mmrSigma,
     tier: m.tier,
     riotId: m.riotId,
     aramMmr: m.aramMmr,

@@ -1,9 +1,9 @@
 "use client";
 
 import { useEffect, useMemo, useState } from "react";
-import { currentTurn, draftReducer, emptyDraft, type DraftAction, type DraftSide, type DraftState, type MmrConfig, type SlotRef } from "@lolpamin/core";
+import { currentTurn, draftReducer, emptyDraft, type DraftAction, type DraftSide, type DraftState, type SlotRef } from "@lolpamin/core";
 import type { DraftPoolMember } from "@/lib/queries/draft-pool";
-import { buildCandidates, GUEST_DEFAULT_MMR, guestKey, memberKey, teamAverage, type Candidate, type Guest } from "@/lib/draft/candidates";
+import { buildCandidates, GUEST_DEFAULT_MMR, guestKey, memberKey, seatedCandidates, teamAverage, type Candidate, type Guest } from "@/lib/draft/candidates";
 import { loadDraft, saveDraft } from "@/lib/draft/storage";
 import { MmrSimulator } from "@/components/MmrSimulator";
 import { ParticipantPicker } from "./ParticipantPicker";
@@ -20,13 +20,7 @@ function sessionStore(): Storage | null {
   }
 }
 
-export function DraftBoard({
-  pool,
-  config,
-}: {
-  pool: DraftPoolMember[];
-  config: MmrConfig;
-}) {
+export function DraftBoard({ pool }: { pool: DraftPoolMember[] }) {
   const [participantIds, setParticipantIds] = useState<string[]>([]);
   const [guests, setGuests] = useState<Guest[]>([]);
   const [draft, setDraft] = useState<DraftState>(emptyDraft);
@@ -111,7 +105,7 @@ export function DraftBoard({
         onReset={() => apply({ type: "reset" })}
       />
       <EntryBoard draft={draft} byKey={byKey} averages={averages} onDrop={handleDrop} />
-      <MmrSimulator config={config} blueAverage={averages.blue} redAverage={averages.red} />
+      <MmrSimulator blue={seatedCandidates(draft, "blue", byKey)} red={seatedCandidates(draft, "red", byKey)} />
     </div>
   );
 }

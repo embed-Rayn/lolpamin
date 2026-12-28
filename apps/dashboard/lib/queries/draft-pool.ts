@@ -6,6 +6,7 @@ export interface DraftPoolMember {
   id: string;
   name: string;
   mmr: number;
+  mmrSigma: number;
   // 산정티어. 운영진 팀 빌딩가 점수 합을 낸다(tierScore).
   tier: MemberTier;
   // 최고티어. 참고값이라 점수에 들어가지 않는다.
@@ -68,6 +69,7 @@ export async function getDraftPool(prisma: PrismaClient): Promise<DraftPoolMembe
       id: m.id,
       name: m.name,
       mmr: m.mmr,
+      mmrSigma: m.mmrSigma,
       tier: m.tier,
       peakTier: detail.peakTier,
       wins: m.wins,

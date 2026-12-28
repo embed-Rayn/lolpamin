@@ -1,5 +1,5 @@
 import type { Lane, MemberTier } from "@lolpamin/db";
-import { DRAFT_LANES, type DraftSide, type DraftState, type MasteryEntry } from "@lolpamin/core";
+import { BASE_RATING, DRAFT_LANES, type DraftSide, type DraftState, type MasteryEntry } from "@lolpamin/core";
 import type { DraftPoolMember } from "@/lib/queries/draft-pool";
 
 // 명단에 없는 사람. 팀 짜기에만 쓰고 DB에는 쓰지 않는다 — 결과는 리플레이로만 들어온다.
@@ -10,13 +10,15 @@ export interface Guest {
   subLane: Lane | null;
 }
 
-export const GUEST_DEFAULT_MMR = 1000;
+export const GUEST_DEFAULT_MMR = BASE_RATING;
 
 export interface Candidate {
   key: string;
   isGuest: boolean;
   name: string;
   mmr: number;
+  // null for a guest, who has no stored rating to move.
+  sigma: number | null;
   wins: number | null;
   losses: number | null;
   // 게스트는 티어를 받지 않는다 — null.
@@ -57,6 +59,7 @@ export function buildCandidates(pool: DraftPoolMember[], participantIds: string[
       isGuest: false,
       name: m.name,
       mmr: m.mmr,
+      sigma: m.mmrSigma,
       wins: m.wins,
       losses: m.losses,
       tier: m.tier,
@@ -71,6 +74,7 @@ export function buildCandidates(pool: DraftPoolMember[], participantIds: string[
     isGuest: true,
     name: g.name,
     mmr: g.mmr,
+    sigma: null,
     wins: null,
     losses: null,
     tier: null,
@@ -83,11 +87,15 @@ export function buildCandidates(pool: DraftPoolMember[], participantIds: string[
   return [...members, ...visitors].sort((a, b) => b.mmr - a.mmr || a.name.localeCompare(b.name, "ko"));
 }
 
-export function teamAverage(state: DraftState, side: DraftSide, byKey: Map<string, Candidate>): number | null {
-  const ratings = DRAFT_LANES.map((lane) => state.slots[side][lane])
+// In lane order. A seat whose key the pool no longer has counts as empty.
+export function seatedCandidates(state: DraftState, side: DraftSide, byKey: Map<string, Candidate>): Candidate[] {
+  return DRAFT_LANES.map((lane) => state.slots[side][lane])
     .map((key) => (key === null ? undefined : byKey.get(key)))
-    .filter((c): c is Candidate => c !== undefined)
-    .map((c) => c.mmr);
+    .filter((c): c is Candidate => c !== undefined);
+}
+
+export function teamAverage(state: DraftState, side: DraftSide, byKey: Map<string, Candidate>): number | null {
+  const ratings = seatedCandidates(state, side, byKey).map((c) => c.mmr);
   if (ratings.length === 0) return null;
   return Math.round(ratings.reduce((sum, r) => sum + r, 0) / ratings.length);
 }

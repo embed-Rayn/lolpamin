@@ -12,7 +12,7 @@ import {
 } from "./lineup";
 
 const member = (id: string, name: string, mmr: number, tier: DraftPoolMember["tier"]): DraftPoolMember => ({
-  id, name, mmr, tier, peakTier: "MASTER_0_200", wins: 0, losses: 0, mainLane: null, subLane: null,
+  id, name, mmr, mmrSigma: 250, tier, peakTier: "MASTER_0_200", wins: 0, losses: 0, mainLane: null, subLane: null,
   riotId: null, extraAccounts: 0, masteries: [],
 });
 
