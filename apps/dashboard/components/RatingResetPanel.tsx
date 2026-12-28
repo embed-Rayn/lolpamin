@@ -3,6 +3,7 @@
 import { useState, useTransition } from "react";
 import { useRouter } from "next/navigation";
 import type { RatingResetKind } from "@lolpamin/db";
+import { BASE_RATING } from "@lolpamin/core";
 import { resetRatingsAction } from "@/app/admins/actions";
 
 interface ResetOption {
@@ -16,7 +17,7 @@ interface ResetOption {
 
 const SECOND_CONFIRM = ["정말 실행합니까?", "마지막 확인입니다. 확인을 누르면 즉시 반영됩니다."].join("\n");
 
-// 언랭 인원을 확인창에 넣는 이유: 산정티어를 아직 안 정한 회원은 1200점으로 계산되므로,
+// 언랭 인원을 확인창에 넣는 이유: 산정티어를 아직 안 정한 회원은 기준 점수로 계산되므로,
 // 되돌릴 수 없는 버튼을 누르기 전에 먼저 정할지 판단할 수 있어야 한다.
 const resetOptions = (unrankedCount: number): ResetOption[] => [
   {
@@ -26,8 +27,8 @@ const resetOptions = (unrankedCount: number): ResetOption[] => [
     buttonLabel: "소프트 리셋",
     firstConfirm: [
       "전체 회원을 소프트 리셋합니다.",
-      "회원마다 MMR을 지금 점수와 산정티어 시작 점수의 중간으로 옮기고, 판/승/패를 0/0/0으로 되돌립니다.",
-      `산정티어가 언랭인 활성 회원 ${unrankedCount}명은 1200점을 시작 점수로 봅니다.`,
+      "회원마다 MMR을 지금 점수와 산정티어 시작 점수의 중간으로 옮깁니다.",
+      `산정티어가 언랭인 활성 회원 ${unrankedCount}명은 ${BASE_RATING}점을 시작 점수로 봅니다.`,
       "판/승/패는 모두 0/0/0에서 다시 시작합니다.",
       "되돌릴 수 없습니다.",
     ].join("\n"),
@@ -35,14 +36,14 @@ const resetOptions = (unrankedCount: number): ResetOption[] => [
   {
     kind: "HARD",
     title: "하드 리셋",
-    description:
-      "회원마다 MMR을 산정티어 시작 점수(1200 기준)로 되돌리고, 판/승/패를 0/0/0으로 되돌립니다. 지금까지의 순위도 사라집니다.",
+    description: `회원마다 MMR을 산정티어 시작 점수(${BASE_RATING} 기준)로 되돌리고, 판/승/패를 0/0/0으로 되돌립니다. 지금까지의 순위도 사라집니다.`,
     buttonLabel: "하드 리셋",
     firstConfirm: [
       "전체 회원을 하드 리셋합니다.",
-      "회원마다 MMR을 산정티어 시작 점수(1200 기준)로 되돌리고, 판/승/패를 0/0/0으로 되돌립니다.",
-      `산정티어가 언랭인 활성 회원 ${unrankedCount}명은 1200점에서 시작합니다.`,
+      `회원마다 MMR을 산정티어 시작 점수(${BASE_RATING} 기준)로 되돌립니다.`,
+      `산정티어가 언랭인 활성 회원 ${unrankedCount}명은 ${BASE_RATING}점에서 시작합니다.`,
       "판/승/패는 모두 0/0/0에서 다시 시작합니다.",
+      "지금까지의 순위도 사라집니다.",
       "되돌릴 수 없습니다.",
     ].join("\n"),
   },

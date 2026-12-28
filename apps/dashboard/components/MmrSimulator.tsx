@@ -34,9 +34,9 @@ export function MmrSimulator({ blue, red }: { blue: Candidate[]; red: Candidate[
         <>
           <div className="flex flex-col gap-1.5">
             <span className="text-[12px] font-bold text-muted">기대 승률</span>
-            <span className="font-mono text-[13px] text-fg">
-              블루 {(forecast.expectedBlueWinRate * 100).toFixed(1)}% · 레드{" "}
-              {((1 - forecast.expectedBlueWinRate) * 100).toFixed(1)}%
+            <span className="text-[13px] text-fg">
+              블루 <span className="font-mono">{(forecast.expectedBlueWinRate * 100).toFixed(1)}%</span> · 레드{" "}
+              <span className="font-mono">{((1 - forecast.expectedBlueWinRate) * 100).toFixed(1)}%</span>
             </span>
           </div>
           <div className="overflow-x-auto">

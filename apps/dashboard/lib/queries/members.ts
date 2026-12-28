@@ -144,7 +144,8 @@ export interface MemberRow {
   rank: number | null;
   // 이 모드의 센 내전으로 판정한 상태 — 순위 칸과 이름 옆 배지(RankBadges)가 쓴다.
   rankStatus: RankStatus;
-  // 최고티어 — 표의 티어 칸. 산정티어(Member.tier)는 /member-admin에서만 보인다.
+  // 최고티어 — 표의 티어 칸. 산정티어(Member.tier)는 여기가 아니라 /member-admin, /team-builder,
+  // /matches 후보 표에서 보인다.
   peakTier: MemberTier;
   // /rift의 주라인·부라인 칸. 운영진은 그 자리에서 고친다(MemberLaneCell).
   mainLane: Lane | null;

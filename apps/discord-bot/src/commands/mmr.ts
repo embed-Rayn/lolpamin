@@ -24,6 +24,6 @@ export async function execute(interaction: ChatInputCommandInteraction): Promise
   const aram = (await getStandings(prisma, "ARAM")).find((s) => s.memberId === member.id)!;
   const name = getDisplayName(member);
   await interaction.reply(
-    `**${name}** 님의 MMR: **${member.mmr}** (${standingLabel(own)})\n칼바람 MMR: **${member.aramMmr}** (${standingLabel(aram)})`
+    `**${name}** 님의 MMR: **${own.mmr}** (${standingLabel(own)})\n칼바람 MMR: **${aram.mmr}** (${standingLabel(aram)})`
   );
 }
