@@ -254,14 +254,14 @@ describe("cancelGameResult", () => {
   });
 
   it("reverts aramMmr, not mmr, when cancelling an ARAM game", async () => {
-    const blue = await createLinkedMember(1500); // sets rift mmr; aramMmr starts at the 1000 default
+    const blue = await createLinkedMember(1500); // sets rift mmr; aramMmr starts at the 1200 default
     const red = await createLinkedMember(1500);
     const game = await playAramGame([blue], [red], "BLUE");
-    expect(await aramMmrOf(blue.id)).not.toBe(1000);
+    expect(await aramMmrOf(blue.id)).not.toBe(1200);
 
     await cancelGameResult(prisma, game.gameResultId, null);
 
-    expect(await aramMmrOf(blue.id)).toBe(1000);
+    expect(await aramMmrOf(blue.id)).toBe(1200);
     expect(await mmrOf(blue.id)).toBe(1500); // untouched rift track
   });
 

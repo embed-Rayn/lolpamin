@@ -2,7 +2,7 @@
 
 import { useMemo, useRef, useState } from "react";
 import type { GameMode } from "@lolpamin/db";
-import { toSeoulDateTimeInput } from "@lolpamin/core";
+import { BASE_RATING, START_SIGMA, toSeoulDateTimeInput, type SkillRating } from "@lolpamin/core";
 import { prepareReplayImportAction, saveReplayImportAction } from "@/app/replay-import/actions";
 import { isMemberOfferable } from "@/lib/replay-import/offerable";
 import type { ImportSlot, PreparedReplayImport } from "@/lib/replay-import/prepare-import";
@@ -99,9 +99,10 @@ export function ReplayImportForm({
   // 미리보기 보드. 배정·모드를 바꿀 때마다 예상 MMR을 다시 계산한다.
   const previewDetail = useMemo<GameDetail | null>(() => {
     if (!prepared) return null;
-    const ratingOf = (memberId: string) => {
+    const ratingOf = (memberId: string): SkillRating => {
       const m = prepared.members.find((option) => option.id === memberId);
-      return m ? (mode === "ARAM" ? m.aramMmr : m.mmr) : 1000;
+      if (!m) return { mmr: BASE_RATING, sigma: START_SIGMA };
+      return mode === "ARAM" ? { mmr: m.aramMmr, sigma: m.aramMmrSigma } : { mmr: m.mmr, sigma: m.mmrSigma };
     };
     if (tournament) {
       // No MMR moves in a tournament/scrim game: mmrAfter null makes the board show the
@@ -114,7 +115,7 @@ export function ReplayImportForm({
           const memberId = state[p.puuid]?.memberId ?? null;
           return {
             ...p,
-            member: memberId ? { name: labelOf(memberId), mmrBefore: ratingOf(memberId), mmrAfter: null } : null,
+            member: memberId ? { name: labelOf(memberId), mmrBefore: ratingOf(memberId).mmr, mmrAfter: null } : null,
           };
         }),
       };
@@ -123,7 +124,6 @@ export function ReplayImportForm({
       assignments: prepared.slots.map((s) => ({ team: s.team, memberId: state[s.puuid]?.memberId ?? null })),
       ratingOf,
       winner: prepared.winner,
-      config: prepared.mmrConfig,
     });
     return {
       winner: prepared.winner,

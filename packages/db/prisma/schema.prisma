@@ -97,8 +97,11 @@ model Member {
   discordJoinedAt    DateTime?
   kakaoUserId        String?    @unique
   kakaoNickname      String?
-  mmr                Int        @default(1000)
-  aramMmr            Int        @default(1000)
+  mmr                Int        @default(1200)
+  aramMmr            Int        @default(1200)
+  // How unsure each rating still is (TrueSkill sigma). Only games move it, never time.
+  mmrSigma           Float      @default(250)
+  aramMmrSigma       Float      @default(250)
   lastActiveAt       DateTime?
   createdAt          DateTime   @default(now())
   updatedAt          DateTime   @updatedAt
@@ -182,6 +185,9 @@ model GameParticipant {
   team         Team
   mmrBefore    Int
   mmrAfter     Int
+  // Null on tournament and scrim games and on games rated before sigma existed.
+  sigmaBefore  Float?
+  sigmaAfter   Float?
 
   // 이 회원이 이 경기를 뛴 라이엇 계정. 상세 화면이 ReplayPlayerStat.puuid로 이 행을 찾아
   // 회원명과 그 판의 MMR 변화를 붙인다. 읽는 시점의 RiotAccount를 보지 않는 이유는 나중에

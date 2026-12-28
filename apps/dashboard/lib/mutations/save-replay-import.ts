@@ -88,7 +88,7 @@ export async function saveReplayImport(
 
   const blueMemberIds = assignments.filter((a) => a.team === "BLUE" && a.memberId).map((a) => a.memberId!);
   const redMemberIds = assignments.filter((a) => a.team === "RED" && a.memberId).map((a) => a.memberId!);
-  // 회원이 0명인 팀은 평균 레이팅이 없어 calculateTeamMmrChange가 NaN을 낸다.
+  // A team without a single member cannot be rated: calculateSkillGame refuses it.
   if (blueMemberIds.length === 0 || redMemberIds.length === 0) {
     throw new Error(SAVE_REPLAY_IMPORT_ERRORS.emptyTeam);
   }

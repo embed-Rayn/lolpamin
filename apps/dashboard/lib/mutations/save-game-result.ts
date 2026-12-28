@@ -1,7 +1,6 @@
 import type { GameKind, GameMode, Prisma, PrismaClient, Team } from "@lolpamin/db";
-import { calculateTeamMmrChange } from "@lolpamin/core";
-import { getMmrConfig } from "../queries/mmr-config";
-import { ratingField } from "../rating-field";
+import { calculateSkillGame, type SkillRating } from "@lolpamin/core";
+import { ratingField, sigmaField } from "../rating-field";
 
 export interface SaveGameResultInput {
   playedAt: Date;
@@ -40,6 +39,7 @@ export async function saveGameResultTx(
   const blueTeamSlot = isInternal ? null : (input.blueTeamSlot ?? null);
   const redTeamSlot = isInternal ? null : (input.redTeamSlot ?? null);
   const field = ratingField(mode);
+  const deviationField = sigmaField(mode);
 
   const overlap = blueMemberIds.filter((id) => redMemberIds.includes(id));
   if (overlap.length > 0) {
@@ -75,16 +75,11 @@ export async function saveGameResultTx(
   }
 
   const byId = new Map(members.map((m) => [m.id, m]));
-  // 설정은 트랜잭션 안에서 읽는다 — 저장 도중 어드민이 K값을 바꿔도 이 경기는
-  // 하나의 설정으로만 계산된다.
-  const { blueDelta, redDelta } = isInternal
-    ? calculateTeamMmrChange({
-        blueRatings: blueMemberIds.map((id) => byId.get(id)![field]),
-        redRatings: redMemberIds.map((id) => byId.get(id)![field]),
-        winner,
-        config: await getMmrConfig(tx),
-      })
-    : { blueDelta: 0, redDelta: 0 };
+  const ratingOf = (id: string): SkillRating => ({ mmr: byId.get(id)![field], sigma: byId.get(id)![deviationField] });
+  // Null for tournament and scrim games: they never move a rating.
+  const skill = isInternal
+    ? calculateSkillGame({ blue: blueMemberIds.map(ratingOf), red: redMemberIds.map(ratingOf), winner })
+    : null;
 
   const gameResult = await tx.gameResult.create({
     data: { playedAt, winner: winner as Team, createdById, replayKey, mode, kind, blueTeamSlot, redTeamSlot },
@@ -92,18 +87,31 @@ export async function saveGameResultTx(
 
   const updates: SaveGameResultOutput["updates"] = [];
 
-  for (const [team, ids, delta] of [
-    ["BLUE", blueMemberIds, blueDelta],
-    ["RED", redMemberIds, redDelta],
+  for (const [team, ids, rated] of [
+    ["BLUE", blueMemberIds, skill?.blue],
+    ["RED", redMemberIds, skill?.red],
   ] as const) {
-    for (const memberId of ids) {
-      const mmrBefore = byId.get(memberId)![field];
-      const mmrAfter = mmrBefore + delta;
+    for (const [index, memberId] of ids.entries()) {
+      const before = ratingOf(memberId);
+      const after = rated?.[index];
+      const mmrBefore = before.mmr;
+      const mmrAfter = after?.mmr ?? mmrBefore;
       await tx.gameParticipant.create({
-        data: { gameResultId: gameResult.id, memberId, team: team as Team, mmrBefore, mmrAfter },
+        data: {
+          gameResultId: gameResult.id,
+          memberId,
+          team: team as Team,
+          mmrBefore,
+          mmrAfter,
+          sigmaBefore: after ? before.sigma : null,
+          sigmaAfter: after?.sigma ?? null,
+        },
       });
-      if (isInternal) {
-        await tx.member.update({ where: { id: memberId }, data: { [field]: mmrAfter } });
+      if (after) {
+        await tx.member.update({
+          where: { id: memberId },
+          data: { [field]: after.mmr, [deviationField]: after.sigma },
+        });
       }
       updates.push({ memberId, mmrBefore, mmrAfter });
     }

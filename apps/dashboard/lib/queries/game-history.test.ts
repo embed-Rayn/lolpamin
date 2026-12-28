@@ -1,6 +1,6 @@
 import { afterAll, beforeEach, describe, expect, it, vi } from "vitest";
 import { PrismaClient } from "@lolpamin/db";
-import { calculateTeamMmrChange } from "@lolpamin/core";
+import { calculateSkillGame } from "@lolpamin/core";
 import { resetDatabase } from "@lolpamin/db/src/test-utils";
 import { saveGameResult } from "@/lib/mutations/save-game-result";
 import { cancelGameResult } from "@/lib/mutations/cancel-game-result";
@@ -80,14 +80,15 @@ describe("getGameHistory", () => {
 
     const [row] = (await getGameHistory()).rows;
 
-    // The size of the swing is mmr.test.ts's job; this test is about the split.
-    // Derive it rather than freezing it — the K and bonus change rotted the
-    // literals once already.
-    const { blueDelta, redDelta } = calculateTeamMmrChange({
-      blueRatings: [1000],
-      redRatings: [1000],
+    // The size of the swing is skill-rating.test.ts's job; this test is about the split.
+    // Derive it rather than freezing it — a constant change rotted the literals once already.
+    const game = calculateSkillGame({
+      blue: [{ mmr: 1000, sigma: 250 }],
+      red: [{ mmr: 1000, sigma: 250 }],
       winner: "BLUE",
     });
+    const blueDelta = game.blue[0].mmr - 1000;
+    const redDelta = game.red[0].mmr - 1000;
 
     expect(row.winner).toBe("BLUE");
     expect(row.winners).toEqual([

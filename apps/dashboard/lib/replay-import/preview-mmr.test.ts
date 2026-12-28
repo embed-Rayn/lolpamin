@@ -1,13 +1,16 @@
 import { describe, expect, it } from "vitest";
-import { calculateTeamMmrChange, DEFAULT_MMR_CONFIG } from "@lolpamin/core";
+import { calculateSkillGame } from "@lolpamin/core";
 import { previewReplayMmr } from "./preview-mmr";
 
-const ratings: Record<string, number> = { a: 1000, b: 1100, c: 1200 };
-const ratingOf = (id: string) => ratings[id];
+const ratings = {
+  a: { mmr: 1000, sigma: 250 },
+  b: { mmr: 1100, sigma: 250 },
+  c: { mmr: 1200, sigma: 250 },
+};
+const ratingOf = (id: string) => ratings[id as keyof typeof ratings];
 
 describe("previewReplayMmr", () => {
-  it("applies the same team delta the save will, using the stored config", () => {
-    const config = { k: 20, winPoint: 5, lossPoint: 2 };
+  it("applies the same per-member change the save will", () => {
     const preview = previewReplayMmr({
       assignments: [
         { team: "BLUE", memberId: "a" },
@@ -17,23 +20,17 @@ describe("previewReplayMmr", () => {
       ],
       ratingOf,
       winner: "RED",
-      config,
     });
 
-    const { blueDelta, redDelta } = calculateTeamMmrChange({
-      blueRatings: [1000, 1100],
-      redRatings: [1200],
-      winner: "RED",
-      config,
-    });
-    expect(preview.get("a")).toEqual({ mmrBefore: 1000, mmrAfter: 1000 + blueDelta });
-    expect(preview.get("b")).toEqual({ mmrBefore: 1100, mmrAfter: 1100 + blueDelta });
-    expect(preview.get("c")).toEqual({ mmrBefore: 1200, mmrAfter: 1200 + redDelta });
+    const game = calculateSkillGame({ blue: [ratings.a, ratings.b], red: [ratings.c], winner: "RED" });
+    expect(preview.get("a")).toEqual({ mmrBefore: 1000, mmrAfter: game.blue[0].mmr });
+    expect(preview.get("b")).toEqual({ mmrBefore: 1100, mmrAfter: game.blue[1].mmr });
+    expect(preview.get("c")).toEqual({ mmrBefore: 1200, mmrAfter: game.red[0].mmr });
     expect(preview.size).toBe(3);
   });
 
   it("shows current mmr without a change while one team has no member yet", () => {
-    // calculateTeamMmrChange throws on an empty team; the form must not crash mid-assignment.
+    // calculateSkillGame throws on an empty team; the form must not crash mid-assignment.
     const preview = previewReplayMmr({
       assignments: [
         { team: "BLUE", memberId: "a" },
@@ -41,7 +38,6 @@ describe("previewReplayMmr", () => {
       ],
       ratingOf,
       winner: "BLUE",
-      config: DEFAULT_MMR_CONFIG,
     });
 
     expect(preview.get("a")).toEqual({ mmrBefore: 1000, mmrAfter: null });

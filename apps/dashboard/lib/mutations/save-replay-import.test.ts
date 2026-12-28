@@ -6,6 +6,7 @@ import { cancelGameResult } from "./cancel-game-result";
 import { prepareReplayImport } from "../replay-import/prepare-import";
 import { buildRoflFixture, replayInput, tenPlayers } from "../replay-import/test-fixture";
 import { parseRoflMetadata } from "@lolpamin/core";
+import { previewReplayMmr } from "../replay-import/preview-mmr";
 import { SITE_SETTING_ID } from "../queries/site-theme";
 
 const databaseUrlTest = process.env.DATABASE_URL_TEST;
@@ -34,6 +35,40 @@ function assignment(puuid: string, team: "BLUE" | "RED", memberId: string | null
 }
 
 describe("saveReplayImport", () => {
+  it("saves exactly what the preview showed", async () => {
+    const rated = async (tag: string, mmr: number, mmrSigma: number) => {
+      const member = await linkedMember(tag);
+      return prisma.member.update({ where: { id: member.id }, data: { mmr, mmrSigma } });
+    };
+    const blues = [await rated("b1", 1340, 90), await rated("b2", 1110, 250)];
+    const reds = [await rated("r1", 1275, 143.5), await rated("r2", 1190, 61)];
+    const assignments = [
+      ...blues.map((m, i) => assignment(`p-b${i}`, "BLUE", m.id)),
+      ...reds.map((m, i) => assignment(`p-r${i}`, "RED", m.id)),
+    ];
+
+    const prepared = await prepareReplayImport(prisma, buildRoflFixture(tenPlayers()));
+    const preview = previewReplayMmr({
+      assignments,
+      ratingOf: (id) => {
+        const m = prepared.members.find((option) => option.id === id)!;
+        return { mmr: m.mmr, sigma: m.mmrSigma };
+      },
+      winner: "RED",
+    });
+    const { updates } = await saveReplayImport(prisma, {
+      ...replayInput(assignments),
+      playedAt: new Date("2026-12-28T12:00:00Z"),
+      winner: "RED",
+      assignments,
+    });
+
+    expect(updates).toHaveLength(4);
+    for (const { memberId, mmrBefore, mmrAfter } of updates) {
+      expect(preview.get(memberId)).toEqual({ mmrBefore, mmrAfter });
+    }
+  });
+
   it("saves the game with the given mode", async () => {
     const blue = await linkedMember("blue2");
     const red = await linkedMember("red2");
@@ -51,7 +86,7 @@ describe("saveReplayImport", () => {
     expect(game.mode).toBe("ARAM");
 
     const refreshed = await prisma.member.findUniqueOrThrow({ where: { id: blue.id } });
-    expect(refreshed.aramMmr).not.toBe(1000);
+    expect(refreshed.aramMmr).not.toBe(1200);
     expect(refreshed.mmr).toBe(1000);
   });
 
