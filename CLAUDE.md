@@ -188,6 +188,15 @@ remounts the screen and drops the selection. Champion ids are folded through
 `canonicalChampionId` (Riot sends `FiddleSticks`). Each member row shows that member's most
 played lane on the champion (rift only).
 
+`/analytics` (분석, under 운영 관리 right after 회원 관리, admin-only, desktop-only) shows which tier bands
+play fewer internal games and who to reach out to. `getAnalyticsData` counts live `INTERNAL` games,
+hand-entered ones included; `?season=N` cuts by `createdAt` between resets, `?from=&to=` by game day,
+default all time. The browser folds the seats with `buildAnalytics` (`packages/core`), so 최소 판수,
+산정티어/최고티어 and the selected band need no query and survive a mode or period change. The 28-day
+windows behind the cards and 챙길 회원 (5+ games before, half or less now) end at the period's last day
+but ignore its start, so they still work in a new season's first week. Tiers are always today's: past
+tiers were never stored. Bands use the `tier-1..4` / `tier-none` tokens, split by tier value, not score.
+
 A consequence: `cancelGameResult` refuses a game entered at or before the newest
 `resetAt`. Its `mmrBefore` is a pre-reset rating, so undoing it would revive one
 member's old score. Right after a reset nothing is cancellable, which is correct.
@@ -461,7 +470,7 @@ server → client boundary.
 
 Twelve read screens plus `/login` (`/`, `/member-info`, `/rift`, `/aram`,
 `/match-history`, `/match-calendar`, `/inactive`, `/player-stats`, `/champion-stats`, `/events`, `/events/[id]`, `/tournament`) work down to a
-375px phone; the sixteen operator screens (`matches`, `replay-import`, `team-builder`,
+375px phone; the seventeen operator screens (`analytics`, `matches`, `replay-import`, `team-builder`,
 `kakao-import`, `link-accounts`, `member-admin`, `admins`, `draw/cannon`, `draw/plinko`,
 `events/new`, `events/[id]/edit`, `meeting-notes`, `meeting-notes/tasks`, `meeting-notes/new`, `meeting-notes/[id]`,
 `meeting-notes/[id]/edit`) show a "PC에서

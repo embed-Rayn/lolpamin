@@ -29,6 +29,7 @@ export interface AppShellProps {
     | "kakao-import"
     | "link-accounts"
     | "member-admin"
+    | "analytics"
     | "meeting-notes"
     | "admins"
     | "draw-cannon"
@@ -134,6 +135,7 @@ export async function AppShell({ activeNav, pageTitle, pageDesc, desktopOnly, ch
       icon: "gear",
       items: [
         { key: "member-admin", href: "/member-admin", label: "회원 관리", icon: "file-text" },
+        { key: "analytics", href: "/analytics", label: "분석", icon: "bar-chart" },
         { key: "meeting-notes", href: "/meeting-notes", label: "회의록", icon: "file-text" },
         { key: "kakao-import", href: "/kakao-import", label: "카톡 불러오기", icon: "message" },
         { key: "link-accounts", href: "/link-accounts", label: "계정 연결", icon: "link" },
