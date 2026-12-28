@@ -1,7 +1,7 @@
 "use client";
 
-import { forwardRef, useEffect, useImperativeHandle, useRef } from "react";
-import { Composite, type Engine } from "matter-js";
+import { forwardRef, useEffect, useImperativeHandle, useRef, useState } from "react";
+import { Composite, Events, type Engine } from "matter-js";
 import type { DrawCandidate } from "@lolpamin/core";
 import {
   COURSE_HEIGHT,
@@ -19,10 +19,11 @@ import {
   leader,
   spawnMarbles,
   type Mover,
-  type RaceMarble,
 } from "@/lib/draw/marble-course";
 import { drainBudget, frameBudget } from "@/lib/draw/speed";
 import type { RaceAnimator } from "./animator";
+import { drawNeon } from "./marble-neon";
+import { clamp, hueOf, racing, statusText, type Flash, type Race } from "./marble-race";
 
 // 07 runs a real marble race the way lazygyu/roulette does: gravity, pegs,
 // spinners and moving bars decide who reaches the goal first and nothing steers
@@ -40,30 +41,12 @@ const FINISH_FLASH_MS = 700;
 const CAMERA_EASE = 0.12;
 const RAIL_WIDTH = 26;
 
-interface Race {
-  marbles: RaceMarble[];
-  elapsed: number;
-  // "first" ends at the first crossing; "all" records every crossing and ends
-  // once the field is home (or the time cap ranks the stragglers).
-  until: "first" | "all";
-  finished: string[];
-  onFinish?: (order: DrawCandidate[]) => void;
-  resolve: (order: DrawCandidate[]) => void;
-}
-
-interface Flash {
-  until: number;
-  label: string;
-  dim: boolean;
-}
-
-// The marbles still on the course — in an "all" race the ones already home sit
-// below the goal and must not count as the leader.
-function racing(race: Race): RaceMarble[] {
-  if (race.until === "first") return race.marbles;
-  const done = new Set(race.finished);
-  return race.marbles.filter((m) => !done.has(m.id));
-}
+type StageSkin = "neon" | "classic";
+const STAGE_SKINS: { key: StageSkin; label: string }[] = [
+  { key: "neon", label: "네온 핀볼" },
+  { key: "classic", label: "클래식" },
+];
+const STAGE_SKIN_KEY = "lolpamin.draw.pinball-skin";
 
 export const MarbleRaceCanvas = forwardRef<
   RaceAnimator,
@@ -80,6 +63,28 @@ export const MarbleRaceCanvas = forwardRef<
     // rAF 루프는 마운트 때 한 번 만들어져 닫힌 값을 계속 본다. 배속은 레이스 도중에도
     // 바뀌므로 ref로 넘겨야 다음 프레임부터 바로 먹는다.
     const speedRef = useRef(speed);
+    // Rendered as neon first and swapped after mount: the server cannot read localStorage.
+    const [skin, setSkin] = useState<StageSkin>("neon");
+    const skinRef = useRef(skin);
+    skinRef.current = skin;
+
+    useEffect(() => {
+      try {
+        const stored = window.localStorage.getItem(STAGE_SKIN_KEY);
+        if (stored === "neon" || stored === "classic") setSkin(stored);
+      } catch {
+        // Storage blocked: keep the default.
+      }
+    }, []);
+
+    function chooseSkin(next: StageSkin) {
+      setSkin(next);
+      try {
+        window.localStorage.setItem(STAGE_SKIN_KEY, next);
+      } catch {
+        // Storage blocked: the choice lasts for this visit.
+      }
+    }
 
     function reducedMotion(): boolean {
       return (
@@ -149,6 +154,19 @@ export const MarbleRaceCanvas = forwardRef<
       const engine = createRaceEngine();
       engineRef.current = engine;
       moversRef.current = buildCourse(engine);
+
+      // Obstacles light up when struck. Marbles are skipped: each race makes new ones,
+      // so their ids would pile up here.
+      const hits = new Map<number, number>();
+      Events.on(engine, "collisionStart", (event) => {
+        const at = performance.now();
+        for (const pair of event.pairs) {
+          for (const body of [pair.bodyA, pair.bodyB]) {
+            if (body.label !== "marble") hits.set(body.parent.id, at);
+          }
+        }
+      });
+      const still = reducedMotion();
 
       let frame = 0;
       // 시간 기반 루프의 상태. lastNow가 null인 첫 프레임은 delta를 0으로 둔다.
@@ -243,7 +261,21 @@ export const MarbleRaceCanvas = forwardRef<
         trackCamera(raceRef.current);
 
         if (flashRef.current && now >= flashRef.current.until) flashRef.current = null;
-        draw(ctx!, engine, poolRef.current, raceRef.current, flashRef.current, cameraRef.current);
+        if (skinRef.current === "neon") {
+          drawNeon(ctx!, {
+            engine,
+            poolSize: poolRef.current.length,
+            race: raceRef.current,
+            flash: flashRef.current,
+            cameraY: cameraRef.current,
+            railWidth: RAIL_WIDTH,
+            now,
+            hits,
+            still,
+          });
+        } else {
+          draw(ctx!, engine, poolRef.current, raceRef.current, flashRef.current, cameraRef.current);
+        }
         frame = requestAnimationFrame(step);
       }
 
@@ -258,9 +290,29 @@ export const MarbleRaceCanvas = forwardRef<
 
     return (
       <div className="mx-auto w-full max-w-[460px]">
+        <div className="mb-3 flex items-center justify-end gap-1" role="group" aria-label="핀볼 스킨">
+          <span className="mr-1.5 text-[12.5px] text-muted">스킨</span>
+          {STAGE_SKINS.map((s) => (
+            <button
+              key={s.key}
+              type="button"
+              aria-pressed={skin === s.key}
+              onClick={() => chooseSkin(s.key)}
+              className={`rounded-lg px-3 py-1.5 text-[13px] font-bold ${
+                skin === s.key ? "bg-accent text-white" : "bg-raised text-fg-2 hover:bg-raised-hover"
+              }`}
+            >
+              {s.label}
+            </button>
+          ))}
+        </div>
         <canvas
           ref={canvasRef}
-          className="w-full rounded-xl border border-white/[.07] bg-[#12161F]"
+          className={`w-full rounded-xl border ${
+            skin === "neon"
+              ? "border-[#FF7BE5] bg-[#2A1FA8] shadow-[0_0_10px_#FF4FD8,0_0_36px_rgba(34,230,255,.55)]"
+              : "border-white/[.07] bg-[#12161F]"
+          }`}
         />
       </div>
     );
@@ -342,22 +394,9 @@ function draw(
 
   ctx.textAlign = "center";
   ctx.textBaseline = "middle";
-  if (!race) {
-    ctx.fillStyle = "#8A94A6";
-    ctx.font = "600 11px system-ui, sans-serif";
-    ctx.fillText(`대기 중 ${pool.length}명 · 뽑기를 누르면 출발`, WIDTH_UNITS / 2, 22);
-  } else {
-    const front = leader(racing(race));
-    const progress = front ? Math.round((front.body.position.y / GOAL_Y) * 100) : 0;
-    const home = race.until === "all" ? ` · 통과 ${race.finished.length}/${race.marbles.length}` : "";
-    ctx.fillStyle = "#F5D76E";
-    ctx.font = "700 12px system-ui, sans-serif";
-    ctx.fillText(
-      `선두 ${front?.label ?? "-"} · ${clamp(progress, 0, 100)}%${home}`,
-      WIDTH_UNITS / 2,
-      22
-    );
-  }
+  ctx.fillStyle = race ? "#F5D76E" : "#8A94A6";
+  ctx.font = race ? "700 12px system-ui, sans-serif" : "600 11px system-ui, sans-serif";
+  ctx.fillText(statusText(race, pool.length), WIDTH_UNITS / 2, 22);
 
   if (flash) {
     if (flash.dim) {
@@ -417,14 +456,4 @@ function drawRail(ctx: CanvasRenderingContext2D, race: Race | null): void {
     ctx.fillStyle = `hsl(${hueOf(marble.id)} 64% 60%)`;
     ctx.fill();
   }
-}
-
-function hueOf(id: string): number {
-  let hash = 7;
-  for (const char of id) hash = (hash * 31 + char.charCodeAt(0)) % 360;
-  return hash;
-}
-
-function clamp(value: number, min: number, max: number): number {
-  return Math.min(max, Math.max(min, value));
 }
