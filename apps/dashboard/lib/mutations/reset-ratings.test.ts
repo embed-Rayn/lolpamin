@@ -22,27 +22,31 @@ const SOFT = { kind: "SOFT", adminId: null } as const;
 const HARD = { kind: "HARD", adminId: null } as const;
 
 describe("resetAllRatings (SOFT)", () => {
-  it("pulls every active member halfway back to the base rating", async () => {
+  it("pulls every active member halfway back to their start rating", async () => {
     const high = await prisma.member.create({ data: { discordUserId: "d-high", mmr: 1300 } });
     const low = await prisma.member.create({ data: { discordUserId: "d-low", mmr: 800 } });
 
     const result = await resetAllRatings(prisma, SOFT);
 
     expect(result.count).toBe(2);
-    expect((await prisma.member.findUniqueOrThrow({ where: { id: high.id } })).mmr).toBe(1150);
-    expect((await prisma.member.findUniqueOrThrow({ where: { id: low.id } })).mmr).toBe(900);
+    expect((await prisma.member.findUniqueOrThrow({ where: { id: high.id } })).mmr).toBe(1250);
+    expect((await prisma.member.findUniqueOrThrow({ where: { id: low.id } })).mmr).toBe(1000);
   });
 
   it("skips tombstones — their mmr is not a live rating", async () => {
     const survivor = await prisma.member.create({ data: { discordUserId: "d-1", mmr: 1200 } });
     const tombstone = await prisma.member.create({
-      data: { kakaoNickname: "유대혁/95/유대혁#KR1", mmr: 1400, mergedIntoId: survivor.id },
+      data: { kakaoNickname: "유대혁/95/유대혁#KR1", mmr: 1400, mmrSigma: 90, aramMmrSigma: 80, mergedIntoId: survivor.id },
     });
 
     const result = await resetAllRatings(prisma, SOFT);
 
     expect(result.count).toBe(1);
-    expect((await prisma.member.findUniqueOrThrow({ where: { id: tombstone.id } })).mmr).toBe(1400);
+    expect(await prisma.member.findUniqueOrThrow({ where: { id: tombstone.id } })).toMatchObject({
+      mmr: 1400,
+      mmrSigma: 90,
+      aramMmrSigma: 80,
+    });
   });
 
   it("leaves recorded game history untouched", async () => {
@@ -61,12 +65,12 @@ describe("resetAllRatings (SOFT)", () => {
   });
 
   it("is safe to run when nothing changes", async () => {
-    await prisma.member.create({ data: { discordUserId: "d-1", mmr: 1000 } });
+    await prisma.member.create({ data: { discordUserId: "d-1", mmr: 1200, aramMmr: 1200 } });
 
     const result = await resetAllRatings(prisma, SOFT);
 
     expect(result.count).toBe(1);
-    expect((await prisma.member.findFirstOrThrow()).mmr).toBe(1000);
+    expect((await prisma.member.findFirstOrThrow()).mmr).toBe(1200);
   });
 
   it("reports zero when there are no members", async () => {
@@ -74,27 +78,42 @@ describe("resetAllRatings (SOFT)", () => {
     expect(result.count).toBe(0);
   });
 
-  it("pulls aramMmr halfway back to the base rating too", async () => {
+  it("pulls aramMmr halfway back to the start rating too", async () => {
     const member = await prisma.member.create({ data: { discordUserId: "d-both", mmr: 1300, aramMmr: 1400 } });
 
     await resetAllRatings(prisma, SOFT);
 
     const refreshed = await prisma.member.findUniqueOrThrow({ where: { id: member.id } });
-    expect(refreshed.mmr).toBe(1150);
-    expect(refreshed.aramMmr).toBe(1200);
+    expect(refreshed.mmr).toBe(1250);
+    expect(refreshed.aramMmr).toBe(1300);
+  });
+
+  it("SOFT moves each member halfway to their own start rating", async () => {
+    const member = await prisma.member.create({
+      data: { discordUserId: "d-dia", tier: "DIAMOND_4", mmr: 1484, mmrSigma: 90, aramMmr: 1000, aramMmrSigma: 90 },
+    });
+
+    await resetAllRatings(prisma, SOFT);
+
+    expect(await prisma.member.findUniqueOrThrow({ where: { id: member.id } })).toMatchObject({
+      mmr: 1362,
+      mmrSigma: 250,
+      aramMmr: 1120,
+      aramMmrSigma: 250,
+    });
   });
 });
 
 describe("resetAllRatings (HARD)", () => {
-  it("puts every active member on the base rating", async () => {
+  it("puts every unranked active member on the base rating", async () => {
     const high = await prisma.member.create({ data: { discordUserId: "d-high", mmr: 1300 } });
     const low = await prisma.member.create({ data: { discordUserId: "d-low", mmr: 800 } });
 
     const result = await resetAllRatings(prisma, HARD);
 
     expect(result.count).toBe(2);
-    expect((await prisma.member.findUniqueOrThrow({ where: { id: high.id } })).mmr).toBe(1000);
-    expect((await prisma.member.findUniqueOrThrow({ where: { id: low.id } })).mmr).toBe(1000);
+    expect((await prisma.member.findUniqueOrThrow({ where: { id: high.id } })).mmr).toBe(1200);
+    expect((await prisma.member.findUniqueOrThrow({ where: { id: low.id } })).mmr).toBe(1200);
   });
 
   it("puts aramMmr on the base rating too", async () => {
@@ -103,19 +122,47 @@ describe("resetAllRatings (HARD)", () => {
     await resetAllRatings(prisma, HARD);
 
     const refreshed = await prisma.member.findUniqueOrThrow({ where: { id: member.id } });
-    expect(refreshed.mmr).toBe(1000);
-    expect(refreshed.aramMmr).toBe(1000);
+    expect(refreshed.mmr).toBe(1200);
+    expect(refreshed.aramMmr).toBe(1200);
+  });
+
+  it("HARD puts each member on their own start rating with full sigma", async () => {
+    const ranked = await prisma.member.create({
+      data: { discordUserId: "d-dia", tier: "DIAMOND_4", mmr: 1757, mmrSigma: 90, aramMmr: 1757, aramMmrSigma: 90 },
+    });
+    const unranked = await prisma.member.create({
+      data: { discordUserId: "d-un", mmr: 1757, mmrSigma: 90, aramMmr: 1757, aramMmrSigma: 90 },
+    });
+
+    await resetAllRatings(prisma, HARD);
+
+    expect(await prisma.member.findUniqueOrThrow({ where: { id: ranked.id } })).toMatchObject({
+      mmr: 1240,
+      mmrSigma: 250,
+      aramMmr: 1240,
+      aramMmrSigma: 250,
+    });
+    expect(await prisma.member.findUniqueOrThrow({ where: { id: unranked.id } })).toMatchObject({
+      mmr: 1200,
+      mmrSigma: 250,
+      aramMmr: 1200,
+      aramMmrSigma: 250,
+    });
   });
 
   it("skips tombstones too", async () => {
     const survivor = await prisma.member.create({ data: { discordUserId: "d-1", mmr: 1200 } });
     const tombstone = await prisma.member.create({
-      data: { kakaoNickname: "유대혁/95/유대혁#KR1", mmr: 1400, mergedIntoId: survivor.id },
+      data: { kakaoNickname: "유대혁/95/유대혁#KR1", mmr: 1400, mmrSigma: 90, aramMmrSigma: 80, mergedIntoId: survivor.id },
     });
 
     await resetAllRatings(prisma, HARD);
 
-    expect((await prisma.member.findUniqueOrThrow({ where: { id: tombstone.id } })).mmr).toBe(1400);
+    expect(await prisma.member.findUniqueOrThrow({ where: { id: tombstone.id } })).toMatchObject({
+      mmr: 1400,
+      mmrSigma: 90,
+      aramMmrSigma: 80,
+    });
   });
 });
 

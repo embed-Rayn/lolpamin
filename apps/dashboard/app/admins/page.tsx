@@ -23,7 +23,7 @@ export default async function AdminsPage() {
     redirect(loginPathFor("/admins"));
   }
 
-  const [admins, mmrConfig, theme, themeRow, branding, banners, tournamentEnabled] = await Promise.all([
+  const [admins, mmrConfig, theme, themeRow, branding, banners, tournamentEnabled, unrankedCount] = await Promise.all([
     prisma.admin.findMany({ orderBy: { createdAt: "asc" } }),
     getStoredMmrConfig(prisma),
     getSiteTheme(prisma),
@@ -34,6 +34,7 @@ export default async function AdminsPage() {
     getBranding(prisma),
     getHomeBanners(prisma),
     isTournamentEnabled(prisma),
+    prisma.member.count({ where: { mergedIntoId: null, tier: "UNRANKED" } }),
   ]);
   const byId = new Map(admins.map((a) => [a.id, a.username]));
 
@@ -67,7 +68,7 @@ export default async function AdminsPage() {
         <BrandingPanel current={branding} banners={banners} updatedLabel={themeUpdatedLabel} />
         <AdminPanel rows={rows} />
         <MmrConfigPanel config={mmrConfig} updatedLabel={mmrUpdatedLabel} />
-        <RatingResetPanel />
+        <RatingResetPanel unrankedCount={unrankedCount} />
       </div>
     </AppShell>
   );

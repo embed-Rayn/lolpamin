@@ -203,7 +203,7 @@ describe("cancelGameResult", () => {
     await expect(cancelGameResult(prisma, game.gameResultId, null)).rejects.toThrow(
       CANCEL_GAME_RESULT_ERRORS.beforeReset,
     );
-    expect(await mmrOf(blue.id)).toBe(1000);
+    expect(await mmrOf(blue.id)).toBe(1200);
   });
 
   it("still allows a game entered after the last reset", async () => {

@@ -2,7 +2,6 @@
 
 import { useState, useTransition } from "react";
 import { useRouter } from "next/navigation";
-import { SOFT_RESET_BASE } from "@lolpamin/core";
 import type { RatingResetKind } from "@lolpamin/db";
 import { resetRatingsAction } from "@/app/admins/actions";
 
@@ -17,15 +16,18 @@ interface ResetOption {
 
 const SECOND_CONFIRM = ["정말 실행합니까?", "마지막 확인입니다. 확인을 누르면 즉시 반영됩니다."].join("\n");
 
-const RESET_OPTIONS: ResetOption[] = [
+// 언랭 인원을 확인창에 넣는 이유: 산정티어를 아직 안 정한 회원은 1200점으로 계산되므로,
+// 되돌릴 수 없는 버튼을 누르기 전에 먼저 정할지 판단할 수 있어야 한다.
+const resetOptions = (unrankedCount: number): ResetOption[] => [
   {
     kind: "SOFT",
     title: "분기 소프트 리셋",
-    description: `전체 회원의 MMR을 ${SOFT_RESET_BASE} 쪽으로 절반 수축시키고, 판/승/패를 0/0/0으로 되돌립니다. 순위는 유지되고 격차만 줄어듭니다.`,
+    description: "회원마다 MMR을 지금 점수와 산정티어 시작 점수의 중간으로 옮기고, 판/승/패를 0/0/0으로 되돌립니다.",
     buttonLabel: "소프트 리셋",
     firstConfirm: [
       "전체 회원을 소프트 리셋합니다.",
-      `MMR은 ${SOFT_RESET_BASE} 기준으로 격차가 절반이 됩니다 (예: 1300 → 1150, 800 → 900).`,
+      "회원마다 MMR을 지금 점수와 산정티어 시작 점수의 중간으로 옮기고, 판/승/패를 0/0/0으로 되돌립니다.",
+      `산정티어가 언랭인 활성 회원 ${unrankedCount}명은 1200점을 시작 점수로 봅니다.`,
       "판/승/패는 모두 0/0/0에서 다시 시작합니다.",
       "되돌릴 수 없습니다.",
     ].join("\n"),
@@ -33,18 +35,20 @@ const RESET_OPTIONS: ResetOption[] = [
   {
     kind: "HARD",
     title: "하드 리셋",
-    description: `전체 회원의 MMR을 ${SOFT_RESET_BASE}으로 통일하고, 판/승/패를 0/0/0으로 되돌립니다. 순위도 함께 사라집니다.`,
+    description:
+      "회원마다 MMR을 산정티어 시작 점수(1200 기준)로 되돌리고, 판/승/패를 0/0/0으로 되돌립니다. 지금까지의 순위도 사라집니다.",
     buttonLabel: "하드 리셋",
     firstConfirm: [
       "전체 회원을 하드 리셋합니다.",
-      `MMR이 전원 ${SOFT_RESET_BASE}점이 됩니다. 지금까지의 순위는 남지 않습니다.`,
+      "회원마다 MMR을 산정티어 시작 점수(1200 기준)로 되돌리고, 판/승/패를 0/0/0으로 되돌립니다.",
+      `산정티어가 언랭인 활성 회원 ${unrankedCount}명은 1200점에서 시작합니다.`,
       "판/승/패는 모두 0/0/0에서 다시 시작합니다.",
       "되돌릴 수 없습니다.",
     ].join("\n"),
   },
 ];
 
-export function RatingResetPanel() {
+export function RatingResetPanel({ unrankedCount }: { unrankedCount: number }) {
   const router = useRouter();
   const [isPending, startTransition] = useTransition();
   // 어느 버튼이 돌고 있는지 알아야 다른 하나를 함께 잠글 수 있다. 두 리셋이 겹쳐
@@ -76,7 +80,7 @@ export function RatingResetPanel() {
     <div className="flex flex-col gap-3 rounded-xl border border-danger/25 bg-surface px-4 py-3.5">
       <div className="text-[13.5px] font-bold text-danger-soft">시즌 리셋</div>
       <div className="flex flex-col gap-3">
-        {RESET_OPTIONS.map((option) => (
+        {resetOptions(unrankedCount).map((option) => (
           <div key={option.kind} className="flex flex-col gap-2">
             <div>
               <div className="text-[13px] font-bold text-fg-2">{option.title}</div>

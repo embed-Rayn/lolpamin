@@ -61,6 +61,8 @@ export async function updateMemberTierAction(
   }
 
   revalidatePath("/rift");
+  revalidatePath("/aram");
+  revalidatePath("/matches");
   revalidatePath("/team-builder");
   revalidatePath("/member-admin");
   revalidatePath("/member-info");
