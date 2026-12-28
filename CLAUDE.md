@@ -238,7 +238,7 @@ non-cancelled `TOURNAMENT` games (scrims excluded, **no reset baseline**), order
 slot. The switch is `SiteSetting.tournamentEnabled` on `/admins`: off hides the nav entry and 404s the page for
 visitors, while the records stay in history and stats. `TournamentImage` rows are `Bytes`, served `private, no-store`.
 
-`/meeting-notes` (회의록, under 운영 관리 right after 회원 관리) is the one screen where
+`/meeting-notes` (회의록, under 운영 관리 right after 분석) is, with `/analytics`, a screen where
 **reading** is admin-only too — notes can carry member evaluations, so the pages redirect to
 login and `/api/meeting-notes/images/[id]` answers 404 (never 403, never cached) to anyone
 without a session. There is no live co-editing: the editor sends the `MeetingNote.version`

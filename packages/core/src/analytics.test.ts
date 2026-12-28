@@ -170,6 +170,18 @@ describe("team tier gap", () => {
       ["0~1", 0, null], ["1~2", 1, 0], ["2~3", 0, null], ["3 이상", 0, null],
     ]);
   });
+  it("does not lose a gap of exactly 1 to rounding", () => {
+    // Score sums 82 and 77 over five players: 16.4 - 15.4.
+    const mixed = (team: "BLUE" | "RED", tiers: MemberTier[], win: boolean) => ({
+      members: tiers.map((t, i) => member(`${team}${i}`, t)),
+      seats: tiers.map((_, i) => seat("g", `${team}${i}`, { team, win })),
+    });
+    const r = run(
+      mixed("BLUE", ["EMERALD_4", "EMERALD_4", "PLATINUM_1", "PLATINUM_1", "PLATINUM_1"], true),
+      mixed("RED", ["PLATINUM_1", "PLATINUM_1", "PLATINUM_2", "PLATINUM_2", "PLATINUM_2"], false),
+    );
+    expect(r.bins.map((b) => b.games)).toEqual([0, 1, 0, 0]);
+  });
   it("leaves out an exact tie", () => {
     expect(run(side("g", "BLUE", "GOLD_1", 4, true), side("g", "RED", "GOLD_1", 4, false))).toMatchObject({ counted: 0, skipped: 1 });
   });

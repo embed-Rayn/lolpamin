@@ -72,6 +72,18 @@ describe("getAnalyticsData", () => {
     expect(data.members).toEqual([expect.objectContaining({ recent: 1, otherRecent: 1, previous: 0, otherPrevious: 0 })]);
   });
 
+  it("reads the ARAM view, a loss and both tiers", async () => {
+    const a = await member("가", { tier: "GOLD_1", peakTier: "DIAMOND_4" });
+    await game([a.id], "2026-12-20T21:00:00", { mode: "ARAM", winner: "RED" });
+    await game([a.id], "2026-12-21T21:00:00");
+    await game([a.id], "2026-12-22T21:00:00");
+    const data = await load({ mode: "ARAM" });
+    expect(data.seats).toEqual([expect.objectContaining({ day: "2026-12-20", team: "BLUE", win: false })]);
+    expect(data.members).toEqual([
+      expect.objectContaining({ tier: "GOLD_1", peakTier: "DIAMOND_4", recent: 1, otherRecent: 2, lastPlayed: "2026-12-20" }),
+    ]);
+  });
+
   it("cuts days at 06:00 Seoul, both ends inclusive", async () => {
     const a = await member("가");
     await game([a.id], "2026-12-01T05:59:00"); // still Nov 30

@@ -186,19 +186,22 @@ function buildTierGap(games: Iterable<AnalyticsSeat[]>, tierOf: (memberId: strin
     const side = (team: Team) => {
       const known = seats.filter((s) => s.team === team && tierOf(s.memberId) !== "UNRANKED");
       if (known.length < MIN_KNOWN_TIERS) return null;
-      return { avg: known.reduce((sum, s) => sum + tierScore(tierOf(s.memberId)), 0) / known.length, win: known[0].win };
+      return { sum: known.reduce((sum, s) => sum + tierScore(tierOf(s.memberId)), 0), n: known.length, win: known[0].win };
     };
     const blue = side("BLUE");
     const red = side("RED");
+    // The averages' difference as one integer fraction: 82/5 - 77/5 in floats is 0.99…, which
+    // would file a gap of exactly 1 under 0~1.
+    const diff = blue && red ? blue.sum * red.n - red.sum * blue.n : 0;
     // No higher team without two readable teams, or on an exact tie.
-    if (!blue || !red || blue.avg === red.avg) {
+    if (!blue || !red || diff === 0) {
       skipped += 1;
       continue;
     }
     counted += 1;
-    const bin = bins[Math.min(GAP_LABELS.length - 1, Math.floor(Math.abs(blue.avg - red.avg)))];
+    const bin = bins[Math.min(GAP_LABELS.length - 1, Math.floor(Math.abs(diff) / (blue.n * red.n)))];
     bin.games += 1;
-    if ((blue.avg > red.avg ? blue : red).win) bin.wins += 1;
+    if ((diff > 0 ? blue : red).win) bin.wins += 1;
   }
   return {
     counted,

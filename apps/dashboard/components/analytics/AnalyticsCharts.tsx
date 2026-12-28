@@ -58,7 +58,7 @@ function Tip({ children }: { children: string }) {
   return (
     <span
       aria-hidden
-      className="pointer-events-none absolute bottom-full left-1/2 z-20 mb-1.5 hidden -translate-x-1/2 whitespace-nowrap rounded-lg bg-fg px-2.5 py-1.5 text-[12px] font-medium text-page shadow-lg group-hover:block group-focus-visible:block"
+      className="pointer-events-none absolute bottom-full left-1/2 z-20 mb-1.5 hidden -translate-x-1/2 w-max max-w-[180px] rounded-lg bg-fg px-2.5 py-1.5 text-[12px] font-medium text-page shadow-lg group-hover:block group-focus-visible:block"
     >
       {children}
     </span>
@@ -86,7 +86,7 @@ export function TrendChart({
         <div key={bucket.key} className="grid grid-cols-[84px_minmax(0,1fr)_104px] items-center gap-3 text-[13px]">
           <span className="text-fg-2">{bucketLabel(bucket.key, trend.unit)}</span>
           <div className="flex h-6 gap-0.5">
-            {bucket.total === 0 && <span className="self-center text-[12px] text-faint">경기 없음</span>}
+            {bucket.total === 0 && <span className="self-center text-[12px] text-faint">해당 자리 없음</span>}
             {ANALYTICS_BANDS.filter((band) => bucket.bands[band] > 0).map((band) => {
               const share = bucket.bands[band] / bucket.total;
               const text = `${BAND_LABELS[band]} ${bucket.bands[band]}자리 · ${formatPercent(share)}`;
@@ -99,7 +99,7 @@ export function TrendChart({
                   onClick={() => onSelect(band)}
                   style={{ flex: `${bucket.bands[band]} 1 0` }}
                   className={`group relative min-w-0 rounded px-0 text-left text-[11.5px] font-semibold ${BAND_BG[band]} ${BAND_TEXT[band]} ${FOCUS} ${
-                    selected !== null && selected !== band ? "opacity-30 hover:opacity-100" : ""
+                    selected !== null && selected !== band ? "opacity-30 hover:opacity-100 focus-visible:opacity-100" : ""
                   }`}
                 >
                   {share >= MIN_LABEL_SHARE && <span className="pl-1.5">{formatPercent(share, 0)}</span>}
@@ -124,7 +124,7 @@ export function HistogramChart({ bins }: { bins: Analytics["histogram"] }) {
       <div className="flex h-44 items-end gap-3 border-b border-ink/[.15]">
         {bins.map((bin) => {
           const parts = ANALYTICS_BANDS.filter((band) => bin.bands[band] > 0);
-          const text = parts.map((band) => `${BAND_LABELS[band]} ${bin.bands[band]}`).join(" · ") || "없음";
+          const text = parts.map((band) => `${BAND_LABELS[band]} ${bin.bands[band]}명 ${formatPercent(bin.bands[band] / bin.total, 0)}`).join(" · ") || "없음";
           return (
             <div
               key={bin.label}
@@ -211,7 +211,7 @@ export function WinRateChart({
   return (
     <div className="flex flex-col gap-1">
       {rows.map((row) => {
-        const text = `${row.name} ${formatPercent(row.winRate)} · ${row.note}`;
+        const text = `${row.name} ${formatPercent(row.winRate)} · ${row.note}${row.winRate !== null && row.lowSample ? " · 표본 적음" : ""}`;
         const width = Math.abs((row.winRate ?? 0.5) - 0.5) * 100;
         return (
           <div
