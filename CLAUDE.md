@@ -67,8 +67,9 @@ All three env consumers read the single repo-root `.env`: the bots via `--env-fi
 MMR is a per-member two-team TrueSkill (`packages/core/src/skill-rating.ts`), the same formula for 협곡 and 칼바람 on two
 independent tracks. Each track stores a rating (`Member.mmr`/`aramMmr`, whole numbers) and how unsure it still is, σ
 (`mmrSigma`/`aramMmrSigma`, floats). σ starts at 250 (`START_SIGMA`) and shrinks as games come in, so a newcomer moves a lot and
-a regular a little: +30/−30 when all ten are new, about ±13 after some eighty games. Teammates therefore get different
-deltas. Only games move σ, never time: coming back from a break does not make a rating jumpy again. There is no bonus for
+a regular a little: +30/−30 when all ten are new, and in the replay of the 2026-09-30 season's 협곡 games an average swing of 29
+over a member's first five games and 13 from the 81st on. Teammates therefore get different deltas.
+Only games move σ, never time: coming back from a break does not make a rating jumpy again. There is no bonus for
 showing up; playing a lot is rewarded with badges instead, which keeps 1200 (`BASE_RATING`) near the group's average all
 season. A side recorded with fewer than five members is filled up with outsiders at 1200/σ 250 (`TEAM_SIZE`), in the
 arithmetic only, otherwise a 4-member side would read as far weaker than it was; an empty side or more than five throws. The
@@ -82,9 +83,11 @@ against real results; it is read-only and prints aggregates only, never names.
 A member starts at `startRating(tier)`: 1200 plus 10 per tier step above 에메랄드 4 (`BASE_TIER_SCORE` 17), so 골드 4 is 1120 and
 마스터 1000LP+ is 1330. It reads 산정티어 (`Member.tier`), never 최고티어, and 언랭 starts at 1200, not at 아이언's 1030, although
 both score 0: an unranked member is unknown, not weak. As long as a member has no counted game in a mode, that mode's rating
-is **kept equal** to the start rating of the current tier, σ 250 (`seedUnplayedRatings`). Every write that can change a tier
-or a game count calls it at the end of its own transaction: a tier edit, both merges (`absorbMember`,
-`normalizeKakaoNicknames`), `releaseMember` and `cancelGameResult`. One counted game, a tombstone's included, and a tier edit no
+is **kept equal** to the start rating of the current tier, σ 250 (`seedUnplayedRatings`). The writes that can
+change a tier or bring a mode back to 0 games call it at the end of their own transaction: a tier edit, both merges
+(`absorbMember`, `normalizeKakaoNicknames`), `releaseMember` and `cancelGameResult`. A reset, which also takes everyone to 0
+games, does not call it: it writes every active member's ratings itself (below).
+One counted game, a tombstone's included, and a tier edit no
 longer moves that mode. The exception: after a **soft** reset, members who already existed keep their rating at 0 games,
 because it was carried over from last season. A release ignores that exception, since a reset skips tombstones and theirs is
 a stale rating, not a carried-over one.
@@ -235,7 +238,8 @@ A consequence: `cancelGameResult` refuses a game entered at or before the newest
 member's old score. Right after a reset nothing is cancellable, which is correct. A cancel
 restores `mmrBefore` and `sigmaBefore` as stored, never recomputed (a null `sigmaBefore` leaves σ
 alone), and then a member left with 0 games goes to their current tier's start rating, because
-`mmrBefore` would be the old tier's if it was edited in between.
+`mmrBefore` would be the old tier's if it was edited in between. After a soft reset the seeding
+exception above applies here too: a member who existed before it keeps the restored values.
 
 `/events` (공지사항, the one item of the 이벤트 sidebar group) is a poster board: admins write, everyone reads. A post is
 a title, a plain-text body and two ordered image lists — `MAIN` (shown at once) and
@@ -314,8 +318,9 @@ than 24h are swept on the next upload. `meetingDate` (회의일) is a calendar d
 midnight, separate from `createdAt`.
 
 Beside MMR, each member carries a solo-queue `tier` (`MemberTier`, default
-`UNRANKED`, shown as 산정티어) that an admin sets by hand — an operator value, shown and
-edited on `/member-admin` only; `/member-info` shows just 최고티어 and cannot sort by it.
+`UNRANKED`, shown as 산정티어) that an admin sets by hand — an operator value, edited on
+`/member-admin` and `/team-builder` and also shown in the `/matches` candidate table; `/member-info`
+shows just 최고티어 and cannot sort by it.
 `Member.peakTier` (최고티어) is a second hand-entered tier, a reference that feeds no score.
 The weekly automatic 최고티어 갱신 (`refreshPeakTiers`, own
 `SiteSetting.tierRefreshedAt`) also raises it: per account it reads the current solo-queue

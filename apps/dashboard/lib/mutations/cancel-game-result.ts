@@ -23,7 +23,8 @@ export const CANCEL_GAME_RESULT_ERRORS = {
  *
  * 되돌린 뒤 그 모드가 0판이 된 회원은 mmrBefore가 아니라 지금 산정티어의 시작 점수에
  * 선다(seedUnplayedRatings). 첫 판을 뛴 뒤 티어를 고쳤으면 mmrBefore는 옛 티어의 시작
- * 점수이기 때문이다.
+ * 점수이기 때문이다. 단, 마지막 리셋이 SOFT이고 그 전부터 있던 회원은 되돌린 값을 그대로
+ * 둔다 — 그 mmrBefore는 시작 점수가 아니라 지난 시즌에서 이어받은 점수다.
  *
  * 「최근」의 기준은 playedAt이 아니라 createdAt이다. mmr은 입력한 순서대로 쌓이므로,
  * 경기 날짜를 과거로 적어 나중에 입력한 판이 있어도 되돌리기는 입력 역순이어야 맞는다.
