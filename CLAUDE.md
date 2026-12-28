@@ -9,7 +9,7 @@ Management system for a Korean LoL (League of Legends) friend group. Tracks an i
 npm-workspaces monorepo, one shared Postgres:
 
 - `apps/dashboard` — Next.js 14 App Router admin UI. Read-only member roster (`/member-info`), operator roster editor (`/member-admin`), account linking, captain team draft, inactivity report, 대회 league page (`/tournament`), KakaoTalk export upload, admin login and admin management. Writes are gated on an admin session; reads are public. Logging in returns to the page that sent you (`?next=`, accepted only as an on-site path by `safeNextPath`; operator pages redirect with `loginPathFor`); logging out lands on home.
-- `apps/discord-bot` — discord.js read-only slash commands: `/mmr` (본인 MMR·칼바람 MMR과 각 순위), `/랭킹` (MMR TOP 10), `/ranking-aram` (칼바람 MMR TOP 10), `/전적` (지정한 디스코드 유저의 MMR과 내전 횟수), `/사이트` (사이트 주소 안내, 유일하게 DB를 보지 않는 명령어). A new command must be added in three places — its own file under `src/commands/`, the `commands` collection in `src/index.ts`, and `commandPayloads` in `src/deploy-commands.ts` — and only takes effect after `npm run deploy-commands --workspace=discord-bot`.
+- `apps/discord-bot` — discord.js read-only slash commands: `/mmr` (본인 MMR·칼바람 MMR과 각 순위, 순위권이 아니면 배치·휴식 상태), `/랭킹` (순위권 회원의 MMR TOP 10), `/ranking-aram` (순위권 회원의 칼바람 MMR TOP 10), `/전적` (지정한 디스코드 유저의 MMR과 내전 횟수), `/사이트` (사이트 주소 안내, 유일하게 DB를 보지 않는 명령어). A new command must be added in three places — its own file under `src/commands/`, the `commands` collection in `src/index.ts`, and `commandPayloads` in `src/deploy-commands.ts` — and only takes effect after `npm run deploy-commands --workspace=discord-bot`.
 - `apps/draw-offline` — offline build of `/draw/plinko` and `/draw/cannon` (Vite). It renders the dashboard's own `components/draw/*` through an `@` → `../dashboard` alias, so edits there carry over on rebuild. No DB: the roster is names typed on its 회원 명단 tab (localStorage `lolpamin.offline.members.v1`, .txt/.json import/export). `npm run build --workspace=draw-offline` writes `dist/index.html` (JS/CSS inlined, opens from `file://`) plus `dist/bgm/` copied from `dashboard/public/bgm` — the track list is fixed at build time, since a `file://` page cannot list a directory. Ship the whole `dist/` folder.
 - `packages/db` — Prisma schema + a single shared `prisma` client singleton.
 - `packages/core` — pure domain functions (MMR, inactivity, display name, nickname parsing and normalisation, account-match scoring). No I/O, fully unit-tested.
@@ -64,12 +64,35 @@ All three env consumers read the single repo-root `.env`: the bots via `--env-fi
 적은 값이 하나라도 있는 행은 디코 칸만 비운다(회원 삭제는 `/member-admin`의 관리 버튼으로만). 받은 목록에 사람이 0명이면
 깨진 응답으로 보고 아무것도 정리하지 않는다.
 
-MMR is team-average Elo, K=40, applied identically to every player on a team (`packages/core/src/mmr.ts`). Default 1000. On top of the win/loss swing every participant gains a flat bonus — `WIN_POINT` (3) for the winning team, `LOSS_POINT` (1) for the losing one — so a game is worth +23/-19 between even teams and the rating pool inflates. That is deliberate: showing up is always worth something, winning a little more.
+MMR is a per-member two-team TrueSkill (`packages/core/src/skill-rating.ts`), the same formula for 협곡 and 칼바람 on two
+independent tracks. Each track stores a rating (`Member.mmr`/`aramMmr`, whole numbers) and how unsure it still is, σ
+(`mmrSigma`/`aramMmrSigma`, floats). σ starts at 250 (`START_SIGMA`) and shrinks as games come in, so a newcomer moves a lot and
+a regular a little: +30/−30 when all ten are new, about ±13 after some eighty games. Teammates therefore get different
+deltas. Only games move σ, never time: coming back from a break does not make a rating jumpy again. There is no bonus for
+showing up; playing a lot is rewarded with badges instead, which keeps 1200 (`BASE_RATING`) near the group's average all
+season. A side recorded with fewer than five members is filled up with outsiders at 1200/σ 250 (`TEAM_SIZE`), in the
+arithmetic only, otherwise a 4-member side would read as far weaker than it was; an empty side or more than five throws. The
+constants (`TIER_STEP` 10, `BETA` 465, `TAU` 4 and the ones above) live in code and have no `/admins` panel, because changing
+one mid-season makes the ratings before and after it incomparable. The save (`saveGameResultTx`), the upload preview
+(`previewReplayMmr`) and the `/matches` forecast all call `calculateSkillGame`, so they cannot disagree. Games from before the
+switch keep their Elo-era `mmrBefore`/`mmrAfter` and have null `sigmaBefore`/`sigmaAfter`.
+`apps/dashboard/scripts/replay-season.ts` replays the season's counted games through the formula to check the constants
+against real results; it is read-only and prints aggregates only, never names.
+
+A member starts at `startRating(tier)`: 1200 plus 10 per tier step above 에메랄드 4 (`BASE_TIER_SCORE` 17), so 골드 4 is 1120 and
+마스터 1000LP+ is 1330. It reads 산정티어 (`Member.tier`), never 최고티어, and 언랭 starts at 1200, not at 아이언's 1030, although
+both score 0: an unranked member is unknown, not weak. As long as a member has no counted game in a mode, that mode's rating
+is **kept equal** to the start rating of the current tier, σ 250 (`seedUnplayedRatings`). Every write that can change a tier
+or a game count calls it at the end of its own transaction: a tier edit, both merges (`absorbMember`,
+`normalizeKakaoNicknames`), `releaseMember` and `cancelGameResult`. One counted game, a tombstone's included, and a tier edit no
+longer moves that mode. The exception: after a **soft** reset, members who already existed keep their rating at 0 games,
+because it was carried over from last season. A release ignores that exception, since a reset skips tombstones and theirs is
+a stale rating, not a carried-over one.
 
 The two dashboards (`/rift`, `/aram`) show **0** for a member whose counted game
 count in that mode is 0, whatever `Member.mmr`/`aramMmr` holds (`displayedRating`
-in `packages/core`). The stored 1000 is untouched and still seeds the first game;
-the board just refuses to rank an untouched 1000 above someone who lost. Because
+in `packages/core`). The stored rating is untouched and still seeds the first game;
+the board just refuses to list an untouched start rating above someone who lost. Because
 the shown value diverges from the column, the MMR sort happens in JS after the
 query (`sortByDisplayedMmr`), not in `orderBy`. The board's only filters are
 전체 / 유저만 (counted games > 0) / 언랭만 (0); link state and inactivity live on
@@ -81,7 +104,20 @@ tier altogether and shows the top 10 champions with their summed mastery points 
 deletes members — 관리 (`DeleteMemberButton`) lives on `/member-admin`. `/member-info` shows the same displayed rating
 per mode beside each 판 column, and its 평균 MMR cards average the **stored**
 rating over members with counted games in that mode (`getMemberInfoSummary`),
-so an untouched 1000 neither drags the mean nor shows up as 0 in it.
+so an untouched start rating neither drags the mean nor shows up as 0 in it. Both boards and
+`/member-info` colour a rating gold from `GOLD_RATING` (1400) up.
+
+A **rank number** is not simply the row's position. `rankStatus` (`packages/core/src/rank-status.ts`) reads one mode's counted
+games: 0 is `UNPLAYED`, 1–9 `PLACEMENT`, 10+ `RANKED`, or `RESTING` once the last one is 14 days old. Only `RANKED` members
+are numbered (`assignRanks`: unique ranks, ties split by id); the rest keep their place in the MMR order with a `-`.
+Placement stops a high-tier member from topping the board on a start rating and one game; resting stops anyone from
+holding a rank by not playing. The rating itself never decays, and one game brings the rank back. Resting goes by that
+mode's latest `playedAt`, not `lastActiveAt`, which chat activity also moves. `RankBadges` shows the status beside the name on
+`/rift` and `/aram`: `배치 3/10`, `휴식`, and `50판` or `100판` (only the higher); ranks 1–3 keep their medals. Everything is computed on
+read and nothing is stored, so right after a reset nobody has a rank, by design. The bot follows the same rules
+(`apps/discord-bot/src/lib/get-standings.ts`, restated because it cannot import the dashboard's lib): both count the games still
+sitting on a member's tombstones, `/랭킹` and `/ranking-aram` list `RANKED` members only, and `/mmr` prints the status when there is
+no rank. A rule changed in one place must be changed in the other.
 
 `/member-info` is read-only for everyone, admins included. Every member edit lives on
 `/member-admin` (operator, desktop-only; `/members` stays the `/rift` redirect because
@@ -106,10 +142,12 @@ nickname's (`fullBirthYear`) — both pages use that rule. 모스트 is `topMast
 
 Two **quarterly resets** sit at the bottom of `/admins`, both manual admin actions
 behind a two-step confirm and neither undoable (`resetAllRatings`). The **soft**
-reset (`applySoftReset`) pulls every active member's rating halfway back to 1000, so
-the ordering survives while the gaps compress; the **hard** reset (`applyHardReset`)
-puts everyone on 1000 and throws the ordering away. Tombstones and recorded
-`GameParticipant` deltas are left alone by both.
+reset (`softResetRating`) pulls every active member's rating halfway back to the start
+rating of their own 산정티어, so last season still counts while the gaps compress; the
+**hard** reset puts everyone on that start rating (`startRating`) and throws last season's
+ordering away. Both put σ back to 250 in both modes, so the first games of a season move
+ratings a lot again, and the confirm says how many active members are still 언랭 and count
+as 1200. Tombstones and recorded `GameParticipant` deltas are left alone by both.
 
 Both also zero 판/승/패. Those are not stored columns — they are counted from
 `GameParticipant`, so the reset writes a `RatingReset` row instead of deleting
@@ -117,9 +155,10 @@ anything, and its `resetAt` becomes the **baseline**: only games whose
 `GameResult.createdAt` is strictly newer than the newest `resetAt` are counted.
 `createdAt`, not `playedAt`, because a play date can be backdated below the
 baseline. Games stay in the history screen untouched. The rule lives in
-`apps/dashboard/lib/queries/counted-games.ts` (used by `linked-members` and
-`inactive`) and is restated in `apps/discord-bot/src/lib/get-game-count.ts`, which
-cannot import the dashboard's lib. Deliberately **not** watermarked:
+`apps/dashboard/lib/queries/counted-games.ts` (used by the boards, `linked-members`,
+`inactive` and `seedUnplayedRatings`) and is restated in
+`apps/discord-bot/src/lib/get-game-count.ts`, which cannot import the dashboard's lib.
+Deliberately **not** watermarked:
 `queries/members.ts`'s `gameCount`, which counts rows the delete-confirm dialog is
 about to destroy, not a record.
 
@@ -131,6 +170,9 @@ blue first. The rules live in `packages/core/src/draft.ts`; the turn is derived 
 per-team seat counts rather than the pick list, so unchecking a picked participant hands
 the turn back, and cross-team moves are refused until the draft completes. Guests exist
 only in the browser (name, hand-typed MMR and lanes) and count in the team averages.
+Below the lanes `MmrSimulator` forecasts what each seated member would gain by winning and lose by
+losing, plus the win chance (`forecastLineup`). To match what a save would store, it treats guests and
+empty seats as outsiders at 1200, whatever MMR was typed, and stays empty until each side has a member.
 Nothing is saved: state lives in `sessionStorage` (`lolpamin.draft.v1`).
 
 Every participant picker (`/matches`, `/draw/*`, `/player-stats`, `/champion-stats`) shares one search box
@@ -190,7 +232,10 @@ played lane on the champion (rift only).
 
 A consequence: `cancelGameResult` refuses a game entered at or before the newest
 `resetAt`. Its `mmrBefore` is a pre-reset rating, so undoing it would revive one
-member's old score. Right after a reset nothing is cancellable, which is correct.
+member's old score. Right after a reset nothing is cancellable, which is correct. A cancel
+restores `mmrBefore` and `sigmaBefore` as stored, never recomputed (a null `sigmaBefore` leaves σ
+alone), and then a member left with 0 games goes to their current tier's start rating, because
+`mmrBefore` would be the old tier's if it was edited in between.
 
 `/events` (공지사항, the one item of the 이벤트 sidebar group) is a poster board: admins write, everyone reads. A post is
 a title, a plain-text body and two ordered image lists — `MAIN` (shown at once) and
@@ -221,7 +266,7 @@ After it the post drops back into the newest-first list tagged 종료.
 `/tournament` (대회, in the 이벤트 group after 공지사항) is a league page for the four-team 대회 and its 스크림. `GameResult.kind`
 is `INTERNAL` (default), `TOURNAMENT` or `SCRIM`, with `blueTeamSlot`/`redTeamSlot` (1..4, no FK; an unnamed slot is
 `N팀`, names live in `TournamentTeam`). Tournament and scrim games are saved through `saveReplayImport` with a **zero MMR
-delta**, RIFT only, and only while the switch is on. `counted-games.ts` has two filters: `getBaselineGameFilter` (reset
+delta** (σ untouched, both σ columns null), RIFT only, and only while the switch is on. `counted-games.ts` has two filters: `getBaselineGameFilter` (reset
 baseline only, for the stats pages) and `getCountedGameFilter` (= baseline + `kind: INTERNAL`, for 판/승/패; the bot
 restates it). Cancel: the internal LIFO chain ignores non-internal games; cancelling a non-internal game never touches
 ratings, has no order or reset rule and works while the switch is off. Standings are win +3 / loss −1 over
@@ -268,7 +313,7 @@ owned by another note) and deletes the note's images the body dropped. Unowned i
 than 24h are swept on the next upload. `meetingDate` (회의일) is a calendar day stored as UTC
 midnight, separate from `createdAt`.
 
-Separately from MMR, each member carries a solo-queue `tier` (`MemberTier`, default
+Beside MMR, each member carries a solo-queue `tier` (`MemberTier`, default
 `UNRANKED`, shown as 산정티어) that an admin sets by hand — an operator value, shown and
 edited on `/member-admin` only; `/member-info` shows just 최고티어 and cannot sort by it.
 `Member.peakTier` (최고티어) is a second hand-entered tier, a reference that feeds no score.
@@ -281,7 +326,9 @@ second call per account. Compare tiers with `isHigherTier` (ladder order), not t
 언랭 both score 0. Its score comes from a reference table in
 `packages/core/src/tier.ts` — 다1 24 down to 브4 1, master split into LP bands above
 that (25–30), 아이언 and 언랭 both 0 — and is never stored, so editing the table
-moves every score at once. It feeds `/team-builder` (2.3, admin-only), where an admin
+moves every score at once (a start rating already stored stays until the next seeding or reset).
+It feeds two things: the start rating of a member with no games in a mode (above), and
+`/team-builder` (2.3, admin-only), where an admin
 picks participants with the `/matches` picker (same `getDraftPool`, guests get a
 hand-picked tier) and drags them — or clicks a row, then a seat — into a mirrored
 BLUE/RED lineup. Each participant row shows 최고티어 and lets the admin edit 산정티어 in

@@ -101,7 +101,7 @@ export function parseSortDirection(value: string | undefined): SortDirection {
 //
 // MMR은 화면에 띄우는 값(displayedRating — 판수 0이면 0)으로 정렬해야 하므로 DB 정렬은
 // 순서만 고정하고 실제 정렬은 조회 뒤 sortByDisplayedMmr가 한다. 저장된 값으로 정렬하면
-// 한 판도 안 뛴 회원이 0점을 달고 1000점 사이에 끼어 있게 된다.
+// 한 판도 안 뛴 회원이 0점을 달고 자기 시작 점수 자리에 끼어 있게 된다.
 function orderByFor(sort: MemberSort, dir: SortDirection): Prisma.MemberOrderByWithRelationInput[] {
   if (sort === "mmr") return [{ id: "asc" }];
   if (sort === "realName") return [{ realName: { sort: dir, nulls: "last" } }, { id: "asc" }];
@@ -136,7 +136,8 @@ export interface MemberRow {
   kakaoNickname: string;
   // 서버 별명. 카톡과 연결되지 않은 계정은 "-"다 — displayDiscordName 참고.
   discordName: string;
-  // 화면용 점수. 판수가 0이면 저장된 값(기본 1000)과 무관하게 0이다 — displayedRating 참고.
+  // 화면용 점수. 판수가 0이면 저장된 값(보통 산정티어의 시작 점수)과 무관하게 0이다 —
+  // displayedRating 참고.
   mmr: number;
   // 이 모드의 MMR 순위(1부터). 정렬·필터·검색과 무관하게 전체 회원 기준이라, 이름순으로
   // 보거나 검색으로 좁혀도 같은 사람에게 같은 순위가 붙어 있다. 순위권(RANKED)이 아니면 null.

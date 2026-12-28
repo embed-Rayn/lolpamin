@@ -80,8 +80,8 @@ export function serializeLaneFilter(lanes: LaneFilter): string {
 }
 
 export interface ModeRecord {
-  // 화면용 점수. 판이 0이면 저장값(기본 1000)과 무관하게 0 — /rift, /aram과 같은 규칙
-  // (displayedRating).
+  // 화면용 점수. 판이 0이면 저장값(보통 산정티어의 시작 점수)과 무관하게 0 —
+  // /rift, /aram과 같은 규칙(displayedRating).
   mmr: number;
   games: number;
   wins: number;
@@ -140,7 +140,7 @@ function toModeRecord(rating: number, wins: number, losses: number): ModeRecord 
 export interface MemberInfoSummary {
   totalCount: number;
   // 그 모드에서 집계된 판이 있는 회원의 저장 점수 평균. 한 판도 안 뛴 회원은 화면에서
-  // 0점이라 평균에 넣으면(0으로든 1000으로든) 숫자가 실제 판 뛴 사람들과 어긋난다.
+  // 0점이라 평균에 넣으면(0으로든 시작 점수로든) 숫자가 실제 판 뛴 사람들과 어긋난다.
   // 판 뛴 회원이 없으면 0.
   averageRiftMmr: number;
   averageAramMmr: number;

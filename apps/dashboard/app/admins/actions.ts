@@ -9,7 +9,6 @@ import { setTournamentEnabled } from "@/lib/tournament/mutations";
 import { setSiteTheme } from "@/lib/mutations/set-site-theme";
 import { SetBrandingValidationError, setBranding } from "@/lib/mutations/set-branding";
 import { deleteHomeBanner, HomeBannerValidationError, setHomeBanner } from "@/lib/mutations/home-banners";
-import { MmrConfigValidationError, updateMmrConfig } from "@/lib/mutations/update-mmr-config";
 import type { BannerVariant, RatingResetKind } from "@lolpamin/db";
 
 interface AdminActionResult {
@@ -89,33 +88,6 @@ export async function resetRatingsAction(kind: RatingResetKind): Promise<ResetRa
   revalidatePath("/team-builder");
   revalidatePath("/");
   return { error: null, count };
-}
-
-export interface MmrConfigActionResult {
-  error: string | null;
-}
-
-export async function updateMmrConfigAction(input: {
-  k: number;
-  winPoint: number;
-  lossPoint: number;
-}): Promise<MmrConfigActionResult> {
-  const acting = await requireAdmin();
-
-  try {
-    await updateMmrConfig(prisma, { ...input, updatedById: acting.id });
-  } catch (error) {
-    // 검증 에러만 그대로 보여 준다 — 나머지(Prisma 원문 등)는 짧은 한글로 대체한다.
-    if (error instanceof MmrConfigValidationError) {
-      return { error: error.errors.join("\n") };
-    }
-    return { error: "MMR 설정을 저장하지 못했습니다" };
-  }
-
-  revalidatePath("/admins");
-  // 경기 입력 화면은 이 값으로 프리뷰와 시뮬레이터를 그리므로 함께 무효화한다.
-  revalidatePath("/matches");
-  return { error: null };
 }
 
 // 스킨은 <html data-theme>로 layout에서 붙으므로 layout 단위로 재검증해야 모든 페이지가

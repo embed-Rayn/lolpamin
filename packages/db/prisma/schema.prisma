@@ -61,7 +61,8 @@ enum MemberTier {
   UNRANKED
 }
 
-// 분기 리셋의 종류. SOFT는 기준값 쪽으로 절반 수축, HARD는 전원 기준값으로.
+// 분기 리셋의 종류. SOFT는 회원마다 산정티어의 시작 점수 쪽으로 절반 수축, HARD는 그
+// 시작 점수로.
 enum RatingResetKind {
   SOFT
   HARD
@@ -81,7 +82,7 @@ model Member {
   riotId             String?
   // 「티어를 모른다」와 「언랭이다」는 점수가 0으로 같고 화면 문구도 같다. nullable로
   // 두면 아무것도 얻지 못하면서 null 분기만 늘어난다. 화면 이름은 「산정티어」 — 팀빌더
-  // 점수의 근거가 되는 티어다.
+  // 점수와 MMR 시작 점수(startRating)의 근거가 되는 티어다.
   tier               MemberTier @default(UNRANKED)
   // 「최고티어」. 관리자가 손으로 적는 참고값이고 점수에 쓰지 않는다 — Riot API는 역대 최고
   // 티어를 주지 않는다.
@@ -292,18 +293,6 @@ model RatingReset {
   @@index([resetAt])
 }
 
-// MMR 계산식의 조정 가능한 부분. 행은 하나뿐이고 id는 SINGLETON_ID로 고정된다 —
-// 설정에 이력이 필요 없고, 여러 행이 생기면 "어느 것이 진짜인지" 문제가 생긴다.
-model MmrSetting {
-  id          String   @id
-  k           Int      @default(40)
-  winPoint    Int      @default(3)
-  lossPoint   Int      @default(1)
-  updatedAt   DateTime @updatedAt
-  // 마지막으로 바꾼 운영진. Admin.createdById와 같은 이유로 외래키를 걸지 않는다.
-  updatedById String?
-}
-
 // 검증된 PUUID로만 만드는 라이엇 계정. 한 회원이 부계정을 여러 개 가질 수 있으므로 Member 1:N이다.
 //
 // 소스는 둘뿐이다 — 리플레이 메타데이터, Riot Account-V1 응답. 둘 다 라이엇이 준 PUUID다.
@@ -360,8 +349,9 @@ model ChampionMastery {
   @@id([riotAccountId, championId])
 }
 
-// 사이트 전체에 적용되는 스킨 등 운영 설정. 한 행(id = "default")만 쓴다 — MmrSetting과
-// 같은 싱글턴 패턴. 스킨은 관리자가 /admins에서 고르고 모든 방문자에게 같은 것이 보인다.
+// 사이트 전체에 적용되는 스킨 등 운영 설정. 한 행(id = "default")만 쓴다 —
+// 설정에 이력이 필요 없고, 여러 행이 생기면 "어느 것이 진짜인지" 문제가 생긴다.
+// 스킨은 관리자가 /admins에서 고르고 모든 방문자에게 같은 것이 보인다.
 model SiteSetting {
   id                 String    @id
   theme              String    @default("clean")

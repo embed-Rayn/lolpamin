@@ -502,8 +502,8 @@ describe("getMemberListData 전적", () => {
   });
 });
 
-// 한 판도 안 뛴 회원은 저장된 점수(기본 1000)와 무관하게 0점으로 보여 준다. 점수는
-// 그대로라 첫 경기는 1000에서 계산되지만, 뛰지 않은 1000점이 진 사람 위에 서면 안 된다.
+// 한 판도 안 뛴 회원은 저장된 점수(보통 산정티어의 시작 점수)와 무관하게 0점으로 보여 준다.
+// 점수는 그대로라 첫 경기는 거기서 계산되지만, 뛰지 않은 시작 점수가 진 사람 위에 서면 안 된다.
 describe("getMemberListData 판수 0", () => {
   it("shows 0 for a member with no counted game and keeps the stored rating untouched", async () => {
     const data = await getMemberListData("all", "", "mmr", "desc");
