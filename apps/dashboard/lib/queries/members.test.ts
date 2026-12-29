@@ -1,6 +1,6 @@
 import { afterAll, beforeEach, describe, expect, it, vi } from "vitest";
 import { PrismaClient } from "@lolpamin/db";
-import { resetDatabase } from "@lolpamin/db/src/test-utils";
+import { passResetInstant, resetDatabase } from "@lolpamin/db/src/test-utils";
 
 const databaseUrlTest = process.env.DATABASE_URL_TEST;
 if (!databaseUrlTest) {
@@ -470,6 +470,7 @@ describe("getMemberListData 전적", () => {
 
     const { resetAllRatings } = await import("@/lib/mutations/reset-ratings");
     await resetAllRatings(prisma, { kind: "HARD", adminId: null });
+    await passResetInstant();
     await playGame(a.id, b.id, "RED");
 
     const data = await getMemberListData("all", "", "mmr", "desc");

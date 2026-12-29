@@ -1,6 +1,6 @@
 import { afterAll, beforeEach, describe, expect, it } from "vitest";
 import { PrismaClient } from "@lolpamin/db";
-import { resetDatabase } from "@lolpamin/db/src/test-utils";
+import { passResetInstant, resetDatabase } from "@lolpamin/db/src/test-utils";
 import { saveGameResult } from "./save-game-result";
 import { absorbMember } from "./absorb-member";
 import { releaseMember } from "./release-member";
@@ -212,6 +212,7 @@ describe("cancelGameResult", () => {
 
     const { resetAllRatings } = await import("./reset-ratings");
     await resetAllRatings(prisma, { kind: "HARD", adminId: null });
+    await passResetInstant();
 
     const game = await playGame([blue], [red], "BLUE");
     await cancelGameResult(prisma, game.gameResultId, null);
@@ -335,6 +336,7 @@ describe("cancelGameResult", () => {
     const blue = await createLinkedMember(1320);
     const red = await createLinkedMember(1200);
     await prisma.ratingReset.create({ data: { kind: "SOFT", memberCount: 2 } });
+    await passResetInstant();
     const game = await playGame([blue], [red], "BLUE");
 
     await cancelGameResult(prisma, game.gameResultId, null);
