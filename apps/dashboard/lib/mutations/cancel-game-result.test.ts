@@ -1,9 +1,11 @@
 import { afterAll, beforeEach, describe, expect, it } from "vitest";
 import { PrismaClient } from "@lolpamin/db";
-import { resetDatabase } from "@lolpamin/db/src/test-utils";
+import { passResetInstant, resetDatabase } from "@lolpamin/db/src/test-utils";
 import { saveGameResult } from "./save-game-result";
 import { absorbMember } from "./absorb-member";
 import { releaseMember } from "./release-member";
+import { updateMemberTier } from "./update-member-tier";
+import { normalizeKakaoNicknames } from "./normalize-kakao-nicknames";
 import { CANCEL_GAME_RESULT_ERRORS, cancelGameResult } from "./cancel-game-result";
 
 const databaseUrlTest = process.env.DATABASE_URL_TEST;
@@ -68,31 +70,38 @@ async function aramMmrOf(id: string): Promise<number> {
   return m.aramMmr;
 }
 
+async function ratingsOf(id: string) {
+  return prisma.member.findUniqueOrThrow({
+    where: { id },
+    select: { mmr: true, mmrSigma: true, aramMmr: true, aramMmrSigma: true },
+  });
+}
+
 describe("cancelGameResult", () => {
   it("puts every participant's mmr back to what it was before the game", async () => {
-    const blue = await createLinkedMember(1500);
-    const red = await createLinkedMember(1500);
+    const blue = await createLinkedMember(1200);
+    const red = await createLinkedMember(1200);
     const game = await playGame([blue], [red], "BLUE");
-    expect(await mmrOf(blue.id)).not.toBe(1500);
+    expect(await mmrOf(blue.id)).not.toBe(1200);
 
     await cancelGameResult(prisma, game.gameResultId, null);
 
-    expect(await mmrOf(blue.id)).toBe(1500);
-    expect(await mmrOf(red.id)).toBe(1500);
+    expect(await mmrOf(blue.id)).toBe(1200);
+    expect(await mmrOf(red.id)).toBe(1200);
   });
 
   // 스택에서 하나씩 빼는 것과 같다: 한 판을 물리면 그 앞 판이 대상이 된다.
   it("unwinds two games back to the starting point when cancelled in reverse order", async () => {
-    const blue = await createLinkedMember(1000);
-    const red = await createLinkedMember(1000);
+    const blue = await createLinkedMember(1200);
+    const red = await createLinkedMember(1200);
     const first = await playGame([blue], [red], "BLUE");
     const second = await playGame([blue], [red], "RED");
 
     await cancelGameResult(prisma, second.gameResultId, null);
     await cancelGameResult(prisma, first.gameResultId, null);
 
-    expect(await mmrOf(blue.id)).toBe(1000);
-    expect(await mmrOf(red.id)).toBe(1000);
+    expect(await mmrOf(blue.id)).toBe(1200);
+    expect(await mmrOf(red.id)).toBe(1200);
   });
 
   it("refuses anything but the latest live game and leaves the data untouched", async () => {
@@ -194,20 +203,21 @@ describe("cancelGameResult", () => {
     await expect(cancelGameResult(prisma, game.gameResultId, null)).rejects.toThrow(
       CANCEL_GAME_RESULT_ERRORS.beforeReset,
     );
-    expect(await mmrOf(blue.id)).toBe(1000);
+    expect(await mmrOf(blue.id)).toBe(1200);
   });
 
   it("still allows a game entered after the last reset", async () => {
-    const blue = await createLinkedMember(1000);
-    const red = await createLinkedMember(1000);
+    const blue = await createLinkedMember(1200);
+    const red = await createLinkedMember(1200);
 
     const { resetAllRatings } = await import("./reset-ratings");
     await resetAllRatings(prisma, { kind: "HARD", adminId: null });
+    await passResetInstant();
 
     const game = await playGame([blue], [red], "BLUE");
     await cancelGameResult(prisma, game.gameResultId, null);
 
-    expect(await mmrOf(blue.id)).toBe(1000);
+    expect(await mmrOf(blue.id)).toBe(1200);
     const row = await prisma.gameResult.findUniqueOrThrow({ where: { id: game.gameResultId } });
     expect(row.cancelledAt).toBeInstanceOf(Date);
   });
@@ -218,20 +228,20 @@ describe("cancelGameResult", () => {
   it("refuses to cancel a game whose participation was transferred by absorbMember, and restores it once released", async () => {
     // 카톡만 있는 회원도 리플레이로 확인된 RiotAccount가 있으면 뛸 수 있다(완화된 규칙).
     const kakaoOnly = await prisma.member.create({
-      data: { kakaoNickname: "박병준/94/늑구#KR1", mmr: 1000 },
+      data: { kakaoNickname: "홍길동/90/테스트#KR1", mmr: 1200 },
     });
     await prisma.riotAccount.create({
       data: { memberId: kakaoOnly.id, puuid: "puuid-absorb", gameName: "늑구", tagLine: "KR1", lastSeenAt: new Date() },
     });
-    const opponent = await createLinkedMember(1000);
+    const opponent = await createLinkedMember(1200);
 
     const game = await playGame([kakaoOnly], [opponent], "BLUE");
     const kakaoOnlyMmrAfterGame = await mmrOf(kakaoOnly.id);
-    expect(kakaoOnlyMmrAfterGame).not.toBe(1000);
+    expect(kakaoOnlyMmrAfterGame).not.toBe(1200);
 
     // 나중에 같은 사람으로 밝혀진 디스코드 쪽 회원에게 흡수시킨다. 참가 기록이
     // survivor에게 옮겨 가지만 mmrBefore/mmrAfter는 kakaoOnly 시절 값 그대로다.
-    const survivor = await prisma.member.create({ data: { discordUserId: "d-survivor", mmr: 1000 } });
+    const survivor = await prisma.member.create({ data: { discordUserId: "d-survivor", mmr: 1200 } });
     await absorbMember(prisma, kakaoOnly.id, survivor.id);
     const survivorMmrAfterAbsorb = await mmrOf(survivor.id);
 
@@ -248,21 +258,24 @@ describe("cancelGameResult", () => {
     await releaseMember(prisma, kakaoOnly.id);
 
     await cancelGameResult(prisma, game.gameResultId, null);
-    expect(await mmrOf(kakaoOnly.id)).toBe(1000);
+    expect(await mmrOf(kakaoOnly.id)).toBe(1200);
     const cancelled = await prisma.gameResult.findUniqueOrThrow({ where: { id: game.gameResultId } });
     expect(cancelled.cancelledAt).toBeInstanceOf(Date);
   });
 
   it("reverts aramMmr, not mmr, when cancelling an ARAM game", async () => {
-    const blue = await createLinkedMember(1500); // sets rift mmr; aramMmr starts at the 1000 default
-    const red = await createLinkedMember(1500);
+    const blue = await createLinkedMember(1200);
+    const red = await createLinkedMember(1200);
+    await playGame([blue], [red], "BLUE"); // a live rift game, so the rift track is not a start rating
+    const riftMmr = await mmrOf(blue.id);
+    expect(riftMmr).not.toBe(1200);
     const game = await playAramGame([blue], [red], "BLUE");
-    expect(await aramMmrOf(blue.id)).not.toBe(1000);
+    expect(await aramMmrOf(blue.id)).not.toBe(1200);
 
     await cancelGameResult(prisma, game.gameResultId, null);
 
-    expect(await aramMmrOf(blue.id)).toBe(1000);
-    expect(await mmrOf(blue.id)).toBe(1500); // untouched rift track
+    expect(await aramMmrOf(blue.id)).toBe(1200);
+    expect(await mmrOf(blue.id)).toBe(riftMmr); // untouched rift track
   });
 
   // 협곡과 칼바람은 서로 다른 레이팅 트랙이다. 더 최근 칼바람 경기가 있다고 해서
@@ -288,6 +301,173 @@ describe("cancelGameResult", () => {
     await expect(cancelGameResult(prisma, first.gameResultId, null)).rejects.toThrow(
       CANCEL_GAME_RESULT_ERRORS.notLatest,
     );
+  });
+
+  it("restores μ and σ of a member who still has a game", async () => {
+    const blue = await createLinkedMember(1300);
+    const red = await createLinkedMember(1250);
+    await playGame([blue], [red], "BLUE");
+    const [blueAfterFirst, redAfterFirst] = [await ratingsOf(blue.id), await ratingsOf(red.id)];
+    const second = await playGame([blue], [red], "RED");
+    expect((await ratingsOf(blue.id)).mmrSigma).not.toBe(blueAfterFirst.mmrSigma);
+
+    await cancelGameResult(prisma, second.gameResultId, null);
+
+    // The ARAM track has no game, but both sit on the UNRANKED start already.
+    expect(await ratingsOf(blue.id)).toEqual(blueAfterFirst);
+    expect(await ratingsOf(red.id)).toEqual(redAfterFirst);
+  });
+
+  it("restarts a member left with no game from the tier as it is now", async () => {
+    const blue = await createLinkedMember(1200);
+    const red = await createLinkedMember(1200);
+    const game = await playGame([blue], [red], "BLUE");
+    const afterGame = await mmrOf(blue.id);
+    await updateMemberTier(prisma, blue.id, "DIAMOND_4");
+    expect(await mmrOf(blue.id)).toBe(afterGame);
+
+    await cancelGameResult(prisma, game.gameResultId, null);
+
+    expect(await ratingsOf(blue.id)).toEqual({ mmr: 1240, mmrSigma: 250, aramMmr: 1240, aramMmrSigma: 250 });
+    expect(await ratingsOf(red.id)).toEqual({ mmr: 1200, mmrSigma: 250, aramMmr: 1200, aramMmrSigma: 250 });
+  });
+
+  it("gives back the rating carried over a SOFT reset, not the start rating", async () => {
+    const blue = await createLinkedMember(1320);
+    const red = await createLinkedMember(1200);
+    await prisma.ratingReset.create({ data: { kind: "SOFT", memberCount: 2 } });
+    await passResetInstant();
+    const game = await playGame([blue], [red], "BLUE");
+
+    await cancelGameResult(prisma, game.gameResultId, null);
+
+    expect(await ratingsOf(blue.id)).toMatchObject({ mmr: 1320, mmrSigma: 250 });
+  });
+
+  // Games entered before the sigma columns existed carry none.
+  it("keeps sigma when the game has none recorded", async () => {
+    const blue = await createLinkedMember(1300);
+    const red = await createLinkedMember(1200);
+    await playGame([blue], [red], "BLUE");
+    const mmrAfterFirst = await mmrOf(blue.id);
+    const second = await playGame([blue], [red], "RED");
+    await prisma.gameParticipant.updateMany({
+      where: { gameResultId: second.gameResultId },
+      data: { sigmaBefore: null, sigmaAfter: null },
+    });
+    const { mmrSigma } = await ratingsOf(blue.id);
+
+    await cancelGameResult(prisma, second.gameResultId, null);
+
+    expect(await ratingsOf(blue.id)).toMatchObject({ mmr: mmrAfterFirst, mmrSigma });
+  });
+
+  it("leaves the other mode's sigma alone", async () => {
+    const blue = await createLinkedMember(1200);
+    const red = await createLinkedMember(1200);
+    await playGame([blue], [red], "BLUE");
+    const rift = await ratingsOf(blue.id);
+    await playAramGame([blue], [red], "BLUE");
+    const aramAfterFirst = await ratingsOf(blue.id);
+    const second = await playAramGame([blue], [red], "BLUE");
+
+    await cancelGameResult(prisma, second.gameResultId, null);
+
+    const after = await ratingsOf(blue.id);
+    expect(after.mmrSigma).toBe(rift.mmrSigma);
+    expect(after.mmr).toBe(rift.mmr);
+    expect(after.aramMmr).toBe(aramAfterFirst.aramMmr);
+    expect(after.aramMmrSigma).toBe(aramAfterFirst.aramMmrSigma);
+  });
+
+  // normalizeKakaoNicknames leaves the game on the tombstone, so the participant is not the
+  // member whose game count the cancel brings down to 0.
+  it("restarts the survivor when the cancelled game was still on its tombstone", async () => {
+    const survivor = await prisma.member.create({
+      data: { discordUserId: "d-owner", kakaoNickname: "홍길동/90/테스트#KR1" },
+    });
+    const duplicate = await prisma.member.create({
+      data: { kakaoNickname: "홍길동/90/테 스트#KR1", tier: "DIAMOND_4" },
+    });
+    await prisma.riotAccount.create({
+      data: { memberId: duplicate.id, puuid: "puuid-dup", gameName: "테스트", tagLine: "KR1", lastSeenAt: new Date() },
+    });
+    const opponent = await createLinkedMember(1200);
+    const game = await playGame([duplicate], [opponent], "BLUE");
+    const { mmr, mmrSigma } = await ratingsOf(duplicate.id);
+    expect(mmr).toBeGreaterThan(1200);
+    await normalizeKakaoNicknames(prisma);
+    // The tombstone's game counts, so the survivor holds the rating it earned.
+    expect(await ratingsOf(survivor.id)).toMatchObject({ mmr, mmrSigma });
+
+    await cancelGameResult(prisma, game.gameResultId, null);
+
+    expect(await ratingsOf(survivor.id)).toMatchObject({ mmr: 1240, mmrSigma: 250 });
+  });
+
+  async function createDuplicates() {
+    const survivor = await createLinkedMember(1200);
+    await prisma.member.update({ where: { id: survivor.id }, data: { kakaoNickname: "홍길동/90/테스트#KR1" } });
+    const duplicate = await prisma.member.create({ data: { kakaoNickname: "홍길동/90/테 스트#KR1" } });
+    await prisma.riotAccount.create({
+      data: { memberId: duplicate.id, puuid: "puuid-dup", gameName: "테스트", tagLine: "KR1", lastSeenAt: new Date() },
+    });
+    return { survivor, duplicate, opponent: await createLinkedMember(1200) };
+  }
+
+  it("takes a cancelled tombstone game back out of the rating the survivor inherited", async () => {
+    const { survivor, duplicate, opponent } = await createDuplicates();
+    await playGame([duplicate], [opponent], "BLUE");
+    const afterFirst = await ratingsOf(duplicate.id);
+    const second = await playGame([duplicate], [opponent], "BLUE");
+    const afterSecond = await ratingsOf(duplicate.id);
+    await normalizeKakaoNicknames(prisma);
+    expect(await ratingsOf(survivor.id)).toEqual(afterSecond);
+
+    await cancelGameResult(prisma, second.gameResultId, null);
+
+    expect(await ratingsOf(survivor.id)).toEqual(afterFirst);
+    expect(await ratingsOf(duplicate.id)).toEqual(afterFirst);
+  });
+
+  // Both won one game as newcomers against an unrated side, so their ratings are identical.
+  it("leaves a survivor's own rating alone when a tombstone game is cancelled", async () => {
+    const { survivor, duplicate, opponent } = await createDuplicates();
+    const other = await createLinkedMember(1200);
+    await playGame([survivor], [other], "BLUE");
+    const own = await ratingsOf(survivor.id);
+    const game = await playGame([duplicate], [opponent], "BLUE");
+    expect(await ratingsOf(duplicate.id)).toEqual(own);
+    await normalizeKakaoNicknames(prisma);
+
+    await cancelGameResult(prisma, game.gameResultId, null);
+
+    expect(await ratingsOf(survivor.id)).toEqual(own);
+  });
+
+  it("unwinds a moved game once the link is released", async () => {
+    const kakaoOnly = await prisma.member.create({ data: { kakaoNickname: "홍길동/90/테스트#KR1", tier: "GOLD_4", mmr: 1120 } });
+    await prisma.riotAccount.create({
+      data: { memberId: kakaoOnly.id, puuid: "puuid-moved", gameName: "테스트", tagLine: "KR1", lastSeenAt: new Date() },
+    });
+    const opponent = await createLinkedMember(1200);
+    const survivor = await prisma.member.create({ data: { discordUserId: "d-late", tier: "DIAMOND_4", mmr: 1240 } });
+    const moved = await playGame([kakaoOnly], [opponent], "BLUE");
+    const earned = await ratingsOf(kakaoOnly.id);
+    await absorbMember(prisma, kakaoOnly.id, survivor.id);
+    const later = await playGame([survivor], [opponent], "BLUE");
+
+    await cancelGameResult(prisma, later.gameResultId, null);
+    expect(await ratingsOf(survivor.id)).toMatchObject({ mmr: earned.mmr, mmrSigma: earned.mmrSigma });
+    await expect(cancelGameResult(prisma, moved.gameResultId, null)).rejects.toThrow(
+      CANCEL_GAME_RESULT_ERRORS.absorbedParticipant,
+    );
+
+    await releaseMember(prisma, kakaoOnly.id);
+    expect(await ratingsOf(kakaoOnly.id)).toMatchObject({ mmr: earned.mmr, mmrSigma: earned.mmrSigma });
+    expect(await ratingsOf(survivor.id)).toMatchObject({ mmr: 1240, mmrSigma: 250 });
+    await cancelGameResult(prisma, moved.gameResultId, null);
+    expect(await ratingsOf(kakaoOnly.id)).toMatchObject({ mmr: 1120, mmrSigma: 250 });
   });
 });
 
@@ -317,14 +497,14 @@ async function createTournamentGame(
 
 describe("cancelGameResult with tournament games", () => {
   it("still cancels the latest internal game after a tournament game was entered", async () => {
-    const blue = await createLinkedMember(1500);
-    const red = await createLinkedMember(1500);
+    const blue = await createLinkedMember(1200);
+    const red = await createLinkedMember(1200);
     const a = await playGame([blue], [red], "BLUE");
     await createTournamentGame([blue], [red]);
 
     await cancelGameResult(prisma, a.gameResultId, null);
 
-    expect(await mmrOf(blue.id)).toBe(1500);
+    expect(await mmrOf(blue.id)).toBe(1200);
   });
 
   it("cancels a tournament game without touching ratings and frees its replay key", async () => {

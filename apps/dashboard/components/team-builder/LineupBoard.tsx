@@ -168,7 +168,7 @@ function BannerStat({ label, value }: { label: string; value: string }) {
 }
 
 // 차이 한 줄. 가운데에서 앞선 팀 쪽으로 막대가 자란다 — 양쪽 값의 비율 막대는 MMR처럼
-// 1000 근처에 몰린 값에서 언제나 반반으로 보여 쓸모가 없다. scale은 막대가 끝까지
+// 1200 근처에 몰린 값에서 언제나 반반으로 보여 쓸모가 없다. scale은 막대가 끝까지
 // 차는 차이다.
 function GapRow({
   label,

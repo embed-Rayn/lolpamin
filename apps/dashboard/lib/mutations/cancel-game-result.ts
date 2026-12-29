@@ -1,5 +1,8 @@
 import type { PrismaClient } from "@lolpamin/db";
-import { ratingField } from "../rating-field";
+import { getCountedGameFilter } from "../queries/counted-games";
+import { ratingField, sigmaField } from "../rating-field";
+import { lockRatings } from "./rating-lock";
+import { seedUnplayedRatings } from "./seed-rating";
 
 // cancelGameResult가 의도적으로 던지는 안내 문구. 서버 액션은 이 목록에 있는 메시지만
 // 관리자 화면에 그대로 보여준다 — absorbMember와 같은 방침이다.
@@ -14,10 +17,16 @@ export const CANCEL_GAME_RESULT_ERRORS = {
 /**
  * 가장 최근에 입력된, 아직 살아 있는 경기 한 판을 취소한다.
  *
- * 각 참가자의 mmr을 그 경기의 mmrBefore로 되돌린다 — 재계산하지 않는다. 대상이 「살아
+ * 각 참가자의 mmr과 σ를 그 경기의 mmrBefore·sigmaBefore로 되돌린다 — 재계산하지 않는다.
+ * sigmaBefore가 null이면(σ를 저장하기 전에 입력된 판) σ는 그대로 둔다. 대상이 「살아
  * 있는 것 중 가장 나중에 입력된 판」이므로 그 참가자들이 이후에 뛴 살아 있는 경기가 없고,
  * 따라서 현재 mmr은 정확히 이 경기의 mmrAfter다. 이후 경기가 있더라도 이미 취소됐다면
  * 그 취소가 자기 몫을 되돌려 놓았으므로 결론은 같다.
+ *
+ * 되돌린 뒤 그 모드가 0판이 된 회원은 mmrBefore가 아니라 지금 산정티어의 시작 점수에
+ * 선다(seedUnplayedRatings). 첫 판을 뛴 뒤 티어를 고쳤으면 mmrBefore는 옛 티어의 시작
+ * 점수이기 때문이다. 단, 마지막 리셋이 SOFT이고 그 전부터 있던 회원은 되돌린 값을 그대로
+ * 둔다 — 그 mmrBefore는 시작 점수가 아니라 지난 시즌에서 이어받은 점수다.
  *
  * 「최근」의 기준은 playedAt이 아니라 createdAt이다. mmr은 입력한 순서대로 쌓이므로,
  * 경기 날짜를 과거로 적어 나중에 입력한 판이 있어도 되돌리기는 입력 역순이어야 맞는다.
@@ -45,9 +54,11 @@ export async function cancelGameResult(
   adminId: string | null,
 ): Promise<void> {
   await prisma.$transaction(async (tx) => {
+    await lockRatings(tx);
+
     const game = await tx.gameResult.findUnique({
       where: { id: gameResultId },
-      include: { participants: true },
+      include: { participants: { include: { member: { select: { mergedIntoId: true } } } } },
     });
 
     if (!game) throw new Error(CANCEL_GAME_RESULT_ERRORS.notFound);
@@ -84,11 +95,36 @@ export async function cancelGameResult(
     }
 
     const field = ratingField(game.mode);
+    const deviationField = sigmaField(game.mode);
+    const countedGame = await getCountedGameFilter(tx);
     for (const participant of game.participants) {
       await tx.member.update({
         where: { id: participant.memberId },
-        data: { [field]: participant.mmrBefore },
+        data: {
+          [field]: participant.mmrBefore,
+          ...(participant.sigmaBefore !== null && { [deviationField]: participant.sigmaBefore }),
+        },
       });
+
+      // normalizeKakaoNicknames는 경기를 묘비에 남긴 채 점수만 생존자에게 넘긴다
+      // (inheritPlayedRatings). 그 점수에는 이 판이 들어 있으므로 생존자도 함께 되돌린다.
+      // 이 판이 가장 최근 판이라, 물려받은 생존자의 점수는 아직 이 판의 mmrAfter 그대로이고
+      // 자기 경기는 없다. 자기 경기가 있으면 자기 점수를 지킨 생존자라 건드리지 않는다.
+      const survivorId = participant.member.mergedIntoId;
+      if (survivorId !== null) {
+        await tx.member.updateMany({
+          where: {
+            id: survivorId,
+            [field]: participant.mmrAfter,
+            [deviationField]: participant.sigmaAfter ?? undefined,
+            participants: { none: { absorbedFromId: null, gameResult: { ...countedGame, mode: game.mode } } },
+          },
+          data: {
+            [field]: participant.mmrBefore,
+            ...(participant.sigmaBefore !== null && { [deviationField]: participant.sigmaBefore }),
+          },
+        });
+      }
     }
 
     // 참가 기록은 지우지 않는다. 취소된 뒤에도 누가 뛰었고 점수가 어떻게 움직였는지가
@@ -104,5 +140,12 @@ export async function cancelGameResult(
       where: { id: game.id },
       data: { cancelledAt: new Date(), cancelledById: adminId, replayKey: null },
     });
+
+    // normalizeKakaoNicknames로 병합된 회원은 참가 기록이 묘비에 남아 있다. 이 취소로 판수가
+    // 줄어드는 것은 그 생존자이므로 묘비가 아니라 생존자를 본다. 묘비는 해제할 때 맞춘다.
+    await seedUnplayedRatings(
+      tx,
+      game.participants.map((p) => p.member.mergedIntoId ?? p.memberId),
+    );
   });
 }

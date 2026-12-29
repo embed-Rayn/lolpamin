@@ -1,10 +1,10 @@
 import { birthYearLabel, type MemberInfoRow, type ModeRecord } from "@/lib/queries/member-info";
-import { laneLabel, tierLabel, tierScore } from "@lolpamin/core";
+import { GOLD_RATING, laneLabel, tierLabel, tierScore } from "@lolpamin/core";
 import { MasteryChampions } from "@/components/MasteryChampions";
 
 function mmrClassName(mmr: number): string {
   if (mmr === 0) return "text-ghost";
-  return mmr >= 1600 ? "text-gold" : "text-fg";
+  return mmr >= GOLD_RATING ? "text-gold" : "text-fg";
 }
 
 function winRateLabel(record: ModeRecord): string {

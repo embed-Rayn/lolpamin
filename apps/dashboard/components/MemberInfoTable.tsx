@@ -6,7 +6,7 @@ import {
   type ModeRecord,
   type SortDirection,
 } from "@/lib/queries/member-info";
-import { laneLabel, tierLabel, tierScore } from "@lolpamin/core";
+import { GOLD_RATING, laneLabel, tierLabel, tierScore } from "@lolpamin/core";
 import { MemberInfoCard } from "@/components/MemberInfoCard";
 import { MasteryChampions } from "@/components/MasteryChampions";
 import { LaneFilterMenu } from "@/components/LaneFilterMenu";
@@ -36,7 +36,7 @@ const METRICS_BG = {
 
 function mmrClassName(mmr: number): string {
   if (mmr === 0) return "text-ghost";
-  return mmr >= 1600 ? "text-gold" : "text-fg";
+  return mmr >= GOLD_RATING ? "text-gold" : "text-fg";
 }
 
 // 이름은 오름차순, 숫자는 내림차순으로 시작한다 — 가나다순으로 찾는 칸과 "가장 많이/잘한

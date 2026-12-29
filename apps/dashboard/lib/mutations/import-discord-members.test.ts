@@ -39,7 +39,7 @@ describe("importDiscordMembers", () => {
     expect(member.discordHandle).toBe("minjun");
     expect(member.discordJoinedAt).toEqual(new Date("2026-08-01T00:00:00Z"));
     expect(member.kakaoNickname).toBeNull();
-    expect(member.mmr).toBe(1000);
+    expect(member.mmr).toBe(1200);
   });
 
   it("updates the handle of an account it has seen before", async () => {

@@ -1,5 +1,8 @@
 import type { Member, PrismaClient } from "@lolpamin/db";
 import { kakaoMatchKey, normalizeKakaoNickname, realNameFromKakaoNickname } from "@lolpamin/core";
+import { inheritPlayedRatings } from "./inherit-rating";
+import { lockRatings } from "./rating-lock";
+import { seedUnplayedRatings } from "./seed-rating";
 
 export interface MergedPair {
   survivorId: string;
@@ -58,6 +61,8 @@ function datesDiffer(a: Date | null, b: Date | null): boolean {
 export async function normalizeKakaoNicknames(prisma: PrismaClient): Promise<NormalizeResult> {
   return prisma.$transaction(
     async (tx) => {
+      await lockRatings(tx);
+
       // createdAt으로 정렬해 그룹핑·pickSurvivor의 tie-break가 결정적이도록 한다.
       // Postgres는 findMany의 행 순서를 보장하지 않으므로 명시하지 않으면 3자 이상
       // 충돌에서 어느 값이 승계될지가 실행마다 달라질 수 있다.
@@ -125,6 +130,9 @@ export async function normalizeKakaoNicknames(prisma: PrismaClient): Promise<Nor
         // 형태(괄호 메모를 뗀 것)를 그대로 들고 간다.
         const survivorNickname = normalizeKakaoNickname(survivor.kakaoNickname!);
 
+        // 묘비가 되기 전의 판수로 판단해야 해서 먼저 부른다.
+        await inheritPlayedRatings(tx, survivor.id, losers.map((l) => l.id));
+
         for (const loser of losers) {
           // 활동기록을 옮기지 않고 묘비에 남긴다 — 연결을 끊으면 기록도 함께
           // 돌아가야 하고, 그래야 되돌리기가 mergedIntoId 한 줄로 끝난다.
@@ -142,7 +150,8 @@ export async function normalizeKakaoNicknames(prisma: PrismaClient): Promise<Nor
           });
         }
 
-        // mmr은 생존자 값을 유지한다 — 경기 기록에서 계산된 값이라 병합으로 만들어낼 수 없다.
+        // mmr과 σ는 여기서 쓰지 않는다. 뛴 적이 있는 생존자는 자기 값을 지키고, 아니면 위에서
+        // 흡수 대상의 값을 받았거나 아래 seedUnplayedRatings가 물려받은 티어에 맞춘다.
         const nextLastActiveAt = latest([survivor.lastActiveAt, ...losers.map((l) => l.lastActiveAt)]);
         const nextRealName = survivor.realName ?? losers.find((l) => l.realName !== null)?.realName ?? null;
         const nextAge = survivor.age ?? losers.find((l) => l.age !== null)?.age ?? null;
@@ -193,6 +202,9 @@ export async function normalizeKakaoNicknames(prisma: PrismaClient): Promise<Nor
             },
           });
         }
+
+        // 합친 것이 없는 그룹은 티어도 판수도 그대로라 맞출 것이 없다.
+        if (losers.length > 0) await seedUnplayedRatings(tx, [survivor.id]);
       }
 
       const blankRealNames = await tx.member.findMany({

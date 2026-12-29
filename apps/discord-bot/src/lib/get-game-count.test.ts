@@ -79,6 +79,31 @@ describe("getGameCount", () => {
     expect(await getGameCount(prisma, member.id)).toBe(1);
   });
 
+  // Merges made before participations were moved still keep them on the absorbed row.
+  it("counts a game held by an absorbed row for the survivor", async () => {
+    const member = await prisma.member.create({ data: { discordUserId: "d-1" } });
+    const absorbed = await prisma.member.create({ data: { kakaoNickname: "old", mergedIntoId: member.id } });
+    await playedIn(member.id, false);
+    await playedIn(absorbed.id, false);
+
+    expect(await getGameCount(prisma, member.id)).toBe(2);
+  });
+
+  it("counts both modes", async () => {
+    const member = await prisma.member.create({ data: { discordUserId: "d-1" } });
+    await playedIn(member.id, false);
+    await prisma.gameResult.create({
+      data: {
+        playedAt: new Date("2026-09-01T12:00:00Z"),
+        winner: "BLUE",
+        mode: "ARAM",
+        participants: { create: { memberId: member.id, team: "BLUE", mmrBefore: 1000, mmrAfter: 1017 } },
+      },
+    });
+
+    expect(await getGameCount(prisma, member.id)).toBe(2);
+  });
+
   it("does not count another member's games", async () => {
     const member = await prisma.member.create({ data: { discordUserId: "d-1" } });
     const other = await prisma.member.create({ data: { discordUserId: "d-2" } });

@@ -2,7 +2,6 @@ import { redirect } from "next/navigation";
 import { loginPathFor } from "@/lib/auth/next-path";
 import { AppShell } from "@/components/AppShell";
 import { AdminPanel, type AdminRow } from "@/components/AdminPanel";
-import { MmrConfigPanel } from "@/components/MmrConfigPanel";
 import { RatingResetPanel } from "@/components/RatingResetPanel";
 import { ThemePanel } from "@/components/ThemePanel";
 import { TournamentSwitchPanel } from "@/components/tournament/TournamentSwitchPanel";
@@ -12,7 +11,6 @@ import { prisma } from "@/lib/prisma";
 import { getCurrentAdmin } from "@/lib/auth/current-admin";
 import { getBranding } from "@/lib/queries/branding";
 import { getHomeBanners } from "@/lib/queries/home-banners";
-import { getStoredMmrConfig } from "@/lib/queries/mmr-config";
 import { SITE_SETTING_ID, getSiteTheme } from "@/lib/queries/site-theme";
 
 export const dynamic = "force-dynamic";
@@ -23,9 +21,8 @@ export default async function AdminsPage() {
     redirect(loginPathFor("/admins"));
   }
 
-  const [admins, mmrConfig, theme, themeRow, branding, banners, tournamentEnabled] = await Promise.all([
+  const [admins, theme, themeRow, branding, banners, tournamentEnabled, unrankedCount] = await Promise.all([
     prisma.admin.findMany({ orderBy: { createdAt: "asc" } }),
-    getStoredMmrConfig(prisma),
     getSiteTheme(prisma),
     prisma.siteSetting.findUnique({
       where: { id: SITE_SETTING_ID },
@@ -34,6 +31,7 @@ export default async function AdminsPage() {
     getBranding(prisma),
     getHomeBanners(prisma),
     isTournamentEnabled(prisma),
+    prisma.member.count({ where: { mergedIntoId: null, tier: "UNRANKED" } }),
   ]);
   const byId = new Map(admins.map((a) => [a.id, a.username]));
 
@@ -47,12 +45,6 @@ export default async function AdminsPage() {
     isSelf: admin.id === currentAdmin.id,
   }));
 
-  const mmrUpdatedLabel = mmrConfig.updatedAt
-    ? `${mmrConfig.updatedAt.toISOString().slice(0, 10)} · ${
-        mmrConfig.updatedById ? byId.get(mmrConfig.updatedById) ?? "삭제된 관리자" : "알 수 없음"
-      }`
-    : null;
-
   const themeUpdatedLabel = themeRow
     ? `${themeRow.updatedAt.toISOString().slice(0, 10)} · ${
         themeRow.updatedById ? byId.get(themeRow.updatedById) ?? "삭제된 관리자" : "알 수 없음"
@@ -60,14 +52,13 @@ export default async function AdminsPage() {
     : null;
 
   return (
-    <AppShell activeNav="admins" pageTitle="관리자 · 설정" pageDesc="계정, 스킨, MMR 계산식, 시즌 리셋" desktopOnly>
+    <AppShell activeNav="admins" pageTitle="관리자 · 설정" pageDesc="계정, 스킨, 시즌 리셋" desktopOnly>
       <div className="flex flex-col gap-5 px-7 pb-10 pt-6">
         <ThemePanel current={theme} updatedLabel={themeUpdatedLabel} />
         <TournamentSwitchPanel enabled={tournamentEnabled} />
         <BrandingPanel current={branding} banners={banners} updatedLabel={themeUpdatedLabel} />
         <AdminPanel rows={rows} />
-        <MmrConfigPanel config={mmrConfig} updatedLabel={mmrUpdatedLabel} />
-        <RatingResetPanel />
+        <RatingResetPanel unrankedCount={unrankedCount} />
       </div>
     </AppShell>
   );

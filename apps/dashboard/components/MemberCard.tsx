@@ -1,6 +1,7 @@
 import type { ReactNode } from "react";
 import type { MemberRow } from "@/lib/queries/members";
-import { tierLabel, tierScore } from "@lolpamin/core";
+import { GOLD_RATING, tierLabel, tierScore } from "@lolpamin/core";
+import { RankBadges } from "@/components/RankBadges";
 
 // 1·2·3위는 금·은·동 회전 그라데이션 테두리로 빛난다(globals.css의 .rank-row-*/
 // .rank-glow-*). 배지 자체는 왕관+월계관 메달 이미지(public/medals) — 사용자가 준
@@ -76,10 +77,13 @@ export function MemberCard({ row, showTier = true }: { row: MemberRow; showTier?
       </div>
       <div className="min-w-0 flex-1">
         <div className="flex items-baseline justify-between gap-2">
-          <span className="truncate text-[15px] font-bold">{displayLabel(row)}</span>
+          <span className="flex min-w-0 items-center gap-1.5">
+            <span className="truncate text-[15px] font-bold">{displayLabel(row)}</span>
+            <RankBadges status={row.rankStatus} playedCount={row.playedCount} className="flex-none" />
+          </span>
           <span
             className={`flex-none font-mono text-[17px] font-bold ${
-              row.mmr === 0 ? "text-ghost" : row.mmr >= 1600 ? "text-gold" : "text-fg"
+              row.mmr === 0 ? "text-ghost" : row.mmr >= GOLD_RATING ? "text-gold" : "text-fg"
             }`}
           >
             {row.mmr}

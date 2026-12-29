@@ -383,7 +383,7 @@ describe("getMemberInfoListData sorting", () => {
 
     const descending = await getMemberInfoListData("", "riftMmr", "desc");
 
-    expect(descending.map((r) => r.rift.mmr)).toEqual([1100, 1000, 0]);
+    expect(descending.map((r) => r.rift.mmr)).toEqual([1200, 1100, 0]);
   });
 
   it("sorts by 협곡 승률 and keeps members without games last in both directions", async () => {

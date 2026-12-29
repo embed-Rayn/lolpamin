@@ -1,6 +1,15 @@
 import { prisma } from "@/lib/prisma";
 import type { GameMode, Lane, Member, MemberTier, Prisma } from "@lolpamin/db";
-import { displayedRating, INACTIVITY_THRESHOLD_DAYS, type MasteryEntry, tierScore, topMasteries } from "@lolpamin/core";
+import {
+  assignRanks,
+  displayedRating,
+  INACTIVITY_THRESHOLD_DAYS,
+  type MasteryEntry,
+  type RankStatus,
+  rankStatus,
+  tierScore,
+  topMasteries,
+} from "@lolpamin/core";
 import { getCountedGameFilter } from "./counted-games";
 import { ratingField } from "../rating-field";
 
@@ -14,7 +23,11 @@ type MemberWithCounts = Member & {
 export interface MemberRecord {
   wins: number;
   losses: number;
+  // 센 경기 중 가장 늦은 playedAt — 휴식 판정의 기준이다.
+  lastPlayedAt: Date | null;
 }
+
+const NO_GAMES: MemberRecord = { wins: 0, losses: 0, lastPlayedAt: null };
 
 // 흡수해도 카톡 닉네임은 생존자에게 복사되지 않고 묘비에 남는다(활동 기록을 옮기지
 // 않으려고). 자기 행만 보면 연결을 끝낸 회원이 계속 "반쪽"으로 집계되므로 묘비까지 본다.
@@ -88,7 +101,7 @@ export function parseSortDirection(value: string | undefined): SortDirection {
 //
 // MMR은 화면에 띄우는 값(displayedRating — 판수 0이면 0)으로 정렬해야 하므로 DB 정렬은
 // 순서만 고정하고 실제 정렬은 조회 뒤 sortByDisplayedMmr가 한다. 저장된 값으로 정렬하면
-// 한 판도 안 뛴 회원이 0점을 달고 1000점 사이에 끼어 있게 된다.
+// 한 판도 안 뛴 회원이 0점을 달고 자기 시작 점수 자리에 끼어 있게 된다.
 function orderByFor(sort: MemberSort, dir: SortDirection): Prisma.MemberOrderByWithRelationInput[] {
   if (sort === "mmr") return [{ id: "asc" }];
   if (sort === "realName") return [{ realName: { sort: dir, nulls: "last" } }, { id: "asc" }];
@@ -123,12 +136,16 @@ export interface MemberRow {
   kakaoNickname: string;
   // 서버 별명. 카톡과 연결되지 않은 계정은 "-"다 — displayDiscordName 참고.
   discordName: string;
-  // 화면용 점수. 판수가 0이면 저장된 값(기본 1000)과 무관하게 0이다 — displayedRating 참고.
+  // 화면용 점수. 판수가 0이면 저장된 값(보통 산정티어의 시작 점수)과 무관하게 0이다 —
+  // displayedRating 참고.
   mmr: number;
   // 이 모드의 MMR 순위(1부터). 정렬·필터·검색과 무관하게 전체 회원 기준이라, 이름순으로
-  // 보거나 검색으로 좁혀도 같은 사람에게 같은 순위가 붙어 있다. 0점(판수 0)은 순위 밖(null).
+  // 보거나 검색으로 좁혀도 같은 사람에게 같은 순위가 붙어 있다. 순위권(RANKED)이 아니면 null.
   rank: number | null;
-  // 최고티어 — 표의 티어 칸. 산정티어(Member.tier)는 /member-admin에서만 보인다.
+  // 이 모드의 센 내전으로 판정한 상태 — 순위 칸과 이름 옆 배지(RankBadges)가 쓴다.
+  rankStatus: RankStatus;
+  // 최고티어 — 표의 티어 칸. 산정티어(Member.tier)는 여기가 아니라 /member-admin, /team-builder,
+  // /matches 후보 표에서 보인다.
   peakTier: MemberTier;
   // /rift의 주라인·부라인 칸. 운영진은 그 자리에서 고친다(MemberLaneCell).
   mainLane: Lane | null;
@@ -196,6 +213,7 @@ function toRow(m: MemberWithCounts, now: Date, record: MemberRecord, mode: GameM
     discordName: displayDiscordName(m),
     mmr: displayedRating(m[ratingField(mode)], playedCount),
     rank: null,
+    rankStatus: rankStatus(playedCount, record.lastPlayedAt, now),
     peakTier: m.peakTier,
     mainLane: m.mainLane,
     subLane: m.subLane,
@@ -217,7 +235,7 @@ function toRow(m: MemberWithCounts, now: Date, record: MemberRecord, mode: GameM
 }
 
 /**
- * 회원별 승/패. absorbMember는 이제 참가 기록을 생존자에게 옮기지만, 이 branch 이전에
+ * 회원별 승/패와 마지막 경기 날짜. absorbMember는 이제 참가 기록을 생존자에게 옮기지만, 이 branch 이전에
  * 병합된 묘비는 그때는 옮겨지지 않았으므로 여전히 자기 몫의 기록을 들고 있을 수 있다.
  * 한 GameParticipant 행은 언제나 정확히 한 쪽(생존자 또는 그 묘비)에만 있으므로 자기
  * 것과 묘비 것을 더해도 이중 계산이 아니다 — 새 병합은 묘비 쪽이 0건이라 자기 몫만
@@ -235,13 +253,13 @@ async function tallyRecords(members: MemberWithCounts[], mode: GameMode): Promis
     for (const tombstone of m.absorbed) ownerOf.set(tombstone.id, m.id);
   }
 
-  const record = new Map<string, MemberRecord>(members.map((m) => [m.id, { wins: 0, losses: 0 }]));
+  const record = new Map<string, MemberRecord>(members.map((m) => [m.id, { ...NO_GAMES }]));
   if (ownerOf.size === 0) return record;
 
   const countedGame = await getCountedGameFilter(prisma);
   const participations = await prisma.gameParticipant.findMany({
     where: { memberId: { in: [...ownerOf.keys()] }, gameResult: countedGame },
-    select: { memberId: true, team: true, gameResult: { select: { winner: true, mode: true } } },
+    select: { memberId: true, team: true, gameResult: { select: { winner: true, mode: true, playedAt: true } } },
   });
 
   for (const p of participations) {
@@ -250,6 +268,8 @@ async function tallyRecords(members: MemberWithCounts[], mode: GameMode): Promis
     if (!tally) continue;
     if (p.team === p.gameResult.winner) tally.wins += 1;
     else tally.losses += 1;
+    const { playedAt } = p.gameResult;
+    if (!tally.lastPlayedAt || playedAt > tally.lastPlayedAt) tally.lastPlayedAt = playedAt;
   }
 
   return record;
@@ -300,16 +320,12 @@ export async function getMemberListData(
 
   const allRows = allMembers.map((m) => ({
     m,
-    row: toRow(m, now, record.get(m.id) ?? { wins: 0, losses: 0 }, mode),
+    row: toRow(m, now, record.get(m.id) ?? NO_GAMES, mode),
   }));
   // 순위는 필터를 적용하기 전, 전체 회원 위에서 매긴다. 동점은 MMR 정렬과 같은 기준
-  // (id)으로 가른다 — 정렬해서 보이는 순서와 순위 번호가 어긋나면 안 된다.
-  sortByDisplayedMmr(
-    allRows.map(({ row }) => row).filter((row) => row.mmr > 0),
-    "desc",
-  ).forEach((row, i) => {
-    row.rank = i + 1;
-  });
+  // (id)으로 가른다(assignRanks) — 정렬해서 보이는 순서와 순위 번호가 어긋나면 안 된다.
+  const ranks = assignRanks(allRows.map(({ row }) => ({ id: row.id, mmr: row.mmr, status: row.rankStatus })));
+  for (const { row } of allRows) row.rank = ranks.get(row.id) ?? null;
 
   const rows = allRows
     .filter(({ m, row }) => {

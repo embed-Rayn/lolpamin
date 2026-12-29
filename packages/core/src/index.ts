@@ -1,4 +1,5 @@
-export * from "./mmr";
+export * from "./skill-rating";
+export * from "./rank-status";
 export * from "./inactivity";
 export * from "./get-display-name";
 export * from "./parse-kakao-nickname";

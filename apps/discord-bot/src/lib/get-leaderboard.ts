@@ -1,5 +1,5 @@
-import type { PrismaClient } from "@lolpamin/db";
-import { getDisplayName } from "@lolpamin/core";
+import type { GameMode, PrismaClient } from "@lolpamin/db";
+import { getStandings } from "./get-standings";
 
 export interface LeaderboardEntry {
   rank: number;
@@ -10,23 +10,9 @@ export interface LeaderboardEntry {
 export async function getLeaderboard(
   prisma: PrismaClient,
   limit: number,
-  field: "mmr" | "aramMmr" = "mmr"
+  mode: GameMode = "RIFT"
 ): Promise<LeaderboardEntry[]> {
-  const members = await prisma.member.findMany({
-    where: { mergedIntoId: null },
-    orderBy: [{ [field]: "desc" }, { id: "asc" }],
-    take: limit,
-  });
+  const standings = await getStandings(prisma, mode);
 
-  let rank = 0;
-  let previousMmr: number | null = null;
-
-  return members.map((m, index) => {
-    const value = m[field];
-    if (value !== previousMmr) {
-      rank = index + 1;
-      previousMmr = value;
-    }
-    return { rank, name: getDisplayName(m), mmr: value };
-  });
+  return standings.flatMap(({ rank, name, mmr }) => (rank === null ? [] : [{ rank, name, mmr }])).slice(0, limit);
 }

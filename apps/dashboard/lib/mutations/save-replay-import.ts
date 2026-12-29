@@ -1,5 +1,6 @@
 import type { GameKind, GameMode, PrismaClient } from "@lolpamin/db";
 import { isReplayPuuid, type ReplayPlayer } from "@lolpamin/core";
+import { lockRatings } from "./rating-lock";
 import { saveGameResultTx, type SaveGameResultOutput } from "./save-game-result";
 import { SITE_SETTING_ID } from "../queries/site-theme";
 import { computeReplayKey } from "../replay-import/replay-key";
@@ -88,13 +89,16 @@ export async function saveReplayImport(
 
   const blueMemberIds = assignments.filter((a) => a.team === "BLUE" && a.memberId).map((a) => a.memberId!);
   const redMemberIds = assignments.filter((a) => a.team === "RED" && a.memberId).map((a) => a.memberId!);
-  // 회원이 0명인 팀은 평균 레이팅이 없어 calculateTeamMmrChange가 NaN을 낸다.
+  // A team without a single member cannot be rated: calculateSkillGame refuses it.
   if (blueMemberIds.length === 0 || redMemberIds.length === 0) {
     throw new Error(SAVE_REPLAY_IMPORT_ERRORS.emptyTeam);
   }
 
   return prisma.$transaction(
     async (tx) => {
+      // saveGameResultTx도 잠그지만, 그 전에 계정을 쓰므로 여기서 먼저 잠근다.
+      await lockRatings(tx);
+
       if (kind !== "INTERNAL") {
         const setting = await tx.siteSetting.findUnique({ where: { id: SITE_SETTING_ID } });
         if (!setting?.tournamentEnabled) throw new Error(SAVE_REPLAY_IMPORT_ERRORS.tournamentDisabled);

@@ -204,4 +204,46 @@ describe("releaseMember", () => {
     expect(refreshedLoser.lastActiveAt).toEqual(new Date("2026-09-05T12:00:00Z"));
     expect(refreshedSurvivor.lastActiveAt).toBeNull();
   });
+
+  // A reset skips tombstones, so without the re-seed the pre-reset 1400 would come back to life.
+  it.each(["HARD", "SOFT"] as const)("restarts both sides from their tier after a %s reset", async (kind) => {
+    const loser = await prisma.member.create({
+      data: { kakaoNickname: "홍길동/90/테스트#KR1", tier: "GOLD_4", mmr: 1400, mmrSigma: 90, aramMmr: 1400, aramMmrSigma: 90 },
+    });
+    const survivor = await prisma.member.create({ data: { discordUserId: "d-9", tier: "DIAMOND_4", mmr: 1500 } });
+    // The game moves to the survivor and back, and stays behind the reset either way.
+    await recordGame(new Date("2026-09-05T12:00:00Z"), [loser.id]);
+    await absorbMember(prisma, loser.id, survivor.id);
+    await prisma.ratingReset.create({ data: { kind, memberCount: 1 } });
+
+    await releaseMember(prisma, loser.id);
+
+    expect(await prisma.member.findUniqueOrThrow({ where: { id: loser.id } })).toMatchObject({
+      mmr: 1120, mmrSigma: 250, aramMmr: 1120, aramMmrSigma: 250,
+    });
+    expect(await prisma.member.findUniqueOrThrow({ where: { id: survivor.id } })).toMatchObject({
+      mmr: 1240, mmrSigma: 250, aramMmr: 1240, aramMmrSigma: 250,
+    });
+  });
+
+  it("gives a tombstone its rating back with its games and restarts the survivor left without any", async () => {
+    const loser = await prisma.member.create({
+      data: { kakaoNickname: "홍길동/90/테스트#KR1", tier: "GOLD_4", mmr: 1400, mmrSigma: 90 },
+    });
+    const survivor = await prisma.member.create({ data: { discordUserId: "d-10", tier: "DIAMOND_4", mmr: 1300 } });
+    await recordGame(new Date("2026-09-05T12:00:00Z"), [loser.id]);
+    await absorbMember(prisma, loser.id, survivor.id);
+    expect(await prisma.member.findUniqueOrThrow({ where: { id: survivor.id } })).toMatchObject({
+      mmr: 1400, mmrSigma: 90, aramMmr: 1240, aramMmrSigma: 250,
+    });
+
+    await releaseMember(prisma, loser.id);
+
+    expect(await prisma.member.findUniqueOrThrow({ where: { id: loser.id } })).toMatchObject({
+      mmr: 1400, mmrSigma: 90, aramMmr: 1120,
+    });
+    expect(await prisma.member.findUniqueOrThrow({ where: { id: survivor.id } })).toMatchObject({
+      mmr: 1240, mmrSigma: 250, aramMmr: 1240, aramMmrSigma: 250,
+    });
+  });
 });

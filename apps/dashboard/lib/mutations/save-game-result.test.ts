@@ -2,7 +2,6 @@ import { afterAll, beforeEach, describe, expect, it } from "vitest";
 import { PrismaClient } from "@lolpamin/db";
 import { resetDatabase } from "@lolpamin/db/src/test-utils";
 import { absorbMember } from "./absorb-member";
-import { MMR_SETTING_ID } from "../queries/mmr-config";
 import { saveGameResult } from "./save-game-result";
 
 const databaseUrlTest = process.env.DATABASE_URL_TEST;
@@ -43,14 +42,14 @@ describe("saveGameResult", () => {
     expect(result.updates).toHaveLength(4);
     const blueUpdate = result.updates.find((u) => u.memberId === blue1.id)!;
     expect(blueUpdate.mmrBefore).toBe(1500);
-    expect(blueUpdate.mmrAfter).toBe(1523);
+    expect(blueUpdate.mmrAfter).toBe(1530);
 
     const refreshed = await prisma.member.findUniqueOrThrow({ where: { id: blue1.id } });
-    expect(refreshed.mmr).toBe(1523);
+    expect(refreshed.mmr).toBe(1530);
 
-    // 승리 팀은 +3, 패배 팀도 +1을 받는다 — +20이 +23, -20이 -19가 된다.
+    // Four newcomers against an even side: each moves by the same 30.
     const redUpdate = result.updates.find((u) => u.memberId === red1.id)!;
-    expect(redUpdate.mmrAfter).toBe(1481);
+    expect(redUpdate.mmrAfter).toBe(1470);
 
     const participants = await prisma.gameParticipant.findMany({ where: { gameResultId: result.gameResultId } });
     expect(participants).toHaveLength(4);
@@ -161,23 +160,60 @@ describe("saveGameResult", () => {
     ).rejects.toThrow();
   });
 
-  // 저장된 설정이 있으면 상수 대신 그것으로 계산해야 한다 — 어드민이 바꿔 둔 K값이
-  // 프리뷰에만 반영되고 실제 저장은 40으로 되면 화면과 기록이 어긋난다.
-  it("uses the saved MMR config instead of the built-in constants", async () => {
-    await prisma.mmrSetting.create({ data: { id: MMR_SETTING_ID, k: 20, winPoint: 10, lossPoint: 0 } });
-    const blue = await createLinkedMember(1500);
-    const red = await createLinkedMember(1500);
+  it("moves each member by their own sigma and stores it", async () => {
+    const createRated = async (mmrSigma: number) => {
+      const member = await createLinkedMember(1200);
+      return prisma.member.update({ where: { id: member.id }, data: { mmrSigma } });
+    };
+    const newcomer = await createRated(250);
+    const winners = [newcomer, ...(await Promise.all([80, 80, 80, 80].map(createRated)))];
+    const losers = await Promise.all([80, 80, 80, 80, 80].map(createRated));
 
     const result = await saveGameResult(prisma, {
-      playedAt: new Date("2026-08-23T12:00:00Z"),
-      blueMemberIds: [blue.id],
-      redMemberIds: [red.id],
+      playedAt: new Date("2026-12-28T12:00:00Z"),
+      blueMemberIds: winners.map((m) => m.id),
+      redMemberIds: losers.map((m) => m.id),
       winner: "BLUE",
     });
 
-    // round(20 * 0.5) + 10 = 20, round(20 * -0.5) + 0 = -10
-    expect(result.updates.find((u) => u.memberId === blue.id)).toMatchObject({ mmrBefore: 1500, mmrAfter: 1520 });
-    expect(result.updates.find((u) => u.memberId === red.id)).toMatchObject({ mmrBefore: 1500, mmrAfter: 1490 });
+    const afterOf = (id: string) => result.updates.find((u) => u.memberId === id)!.mmrAfter;
+    expect(afterOf(newcomer.id)).toBe(1233);
+    expect(winners.slice(1).map((m) => afterOf(m.id))).toEqual([1203, 1203, 1203, 1203]);
+    expect(losers.map((m) => afterOf(m.id))).toEqual([1197, 1197, 1197, 1197, 1197]);
+
+    const row = await prisma.gameParticipant.findFirstOrThrow({
+      where: { gameResultId: result.gameResultId, memberId: newcomer.id },
+    });
+    expect(row.sigmaBefore).toBe(250);
+    expect(row.sigmaAfter).toBeCloseTo(247.81, 2);
+    const refreshed = await prisma.member.findUniqueOrThrow({ where: { id: newcomer.id } });
+    expect(refreshed.mmrSigma).toBe(row.sigmaAfter);
+    expect(refreshed.aramMmrSigma).toBe(250);
+  });
+
+  it("leaves sigma null and ratings alone for a tournament game", async () => {
+    const blue = await createLinkedMember(1500);
+    const red = await createLinkedMember(1300);
+
+    const result = await saveGameResult(prisma, {
+      playedAt: new Date("2026-12-28T12:00:00Z"),
+      blueMemberIds: [blue.id],
+      redMemberIds: [red.id],
+      winner: "BLUE",
+      kind: "TOURNAMENT",
+      blueTeamSlot: 1,
+      redTeamSlot: 2,
+    });
+
+    const rows = await prisma.gameParticipant.findMany({ where: { gameResultId: result.gameResultId } });
+    expect(rows.map((r) => [r.sigmaBefore, r.sigmaAfter])).toEqual([
+      [null, null],
+      [null, null],
+    ]);
+    for (const member of [blue, red]) {
+      const refreshed = await prisma.member.findUniqueOrThrow({ where: { id: member.id } });
+      expect(refreshed).toMatchObject({ mmr: member.mmr, mmrSigma: 250, aramMmr: 1200, aramMmrSigma: 250 });
+    }
   });
 
   async function createRiotOnlyMember(mmr: number) {
@@ -237,7 +273,7 @@ describe("saveGameResult", () => {
     await expect(saveGameResult(prisma, input)).rejects.toThrow();
   });
 
-  it("updates aramMmr instead of mmr when the game mode is ARAM", async () => {
+  it("scores an ARAM game on the ARAM track only", async () => {
     const blue = await createLinkedMember(1500);
     const red = await createLinkedMember(1500);
 
@@ -249,11 +285,13 @@ describe("saveGameResult", () => {
       mode: "ARAM",
     });
 
-    expect(result.updates.find((u) => u.memberId === blue.id)).toMatchObject({ mmrBefore: 1000, mmrAfter: 1023 });
+    expect(result.updates.find((u) => u.memberId === blue.id)).toMatchObject({ mmrBefore: 1200, mmrAfter: 1230 });
 
     const refreshedBlue = await prisma.member.findUniqueOrThrow({ where: { id: blue.id } });
-    expect(refreshedBlue.aramMmr).toBe(1023);
+    expect(refreshedBlue.aramMmr).toBe(1230);
+    expect(refreshedBlue.aramMmrSigma).toBeLessThan(250);
     expect(refreshedBlue.mmr).toBe(1500); // rift mmr untouched
+    expect(refreshedBlue.mmrSigma).toBe(250);
 
     const game = await prisma.gameResult.findUniqueOrThrow({ where: { id: result.gameResultId } });
     expect(game.mode).toBe("ARAM");
@@ -271,7 +309,7 @@ describe("saveGameResult", () => {
     });
 
     const refreshed = await prisma.member.findUniqueOrThrow({ where: { id: blue.id } });
-    expect(refreshed.aramMmr).toBe(1000);
+    expect(refreshed.aramMmr).toBe(1200);
     expect(refreshed.mmr).not.toBe(1500);
 
     const game = await prisma.gameResult.findFirstOrThrow();

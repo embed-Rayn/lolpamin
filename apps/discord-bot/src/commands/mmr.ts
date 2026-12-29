@@ -2,7 +2,7 @@ import { SlashCommandBuilder, type ChatInputCommandInteraction } from "discord.j
 import { prisma } from "@lolpamin/db";
 import { getDisplayName } from "@lolpamin/core";
 import { getMemberByDiscordId } from "../lib/get-member-by-discord-id";
-import { getMemberRank } from "../lib/get-member-rank";
+import { getStandings, standingLabel } from "../lib/get-standings";
 
 export const data = new SlashCommandBuilder()
   .setName("mmr")
@@ -19,10 +19,11 @@ export async function execute(interaction: ChatInputCommandInteraction): Promise
     return;
   }
 
-  const rank = await getMemberRank(prisma, member.mmr);
-  const aramRank = await getMemberRank(prisma, member.aramMmr, "aramMmr");
+  // Only rows without a Discord account can be absorbed, so this member is always listed.
+  const own = (await getStandings(prisma, "RIFT")).find((s) => s.memberId === member.id)!;
+  const aram = (await getStandings(prisma, "ARAM")).find((s) => s.memberId === member.id)!;
   const name = getDisplayName(member);
   await interaction.reply(
-    `**${name}** 님의 MMR: **${member.mmr}** (전체 ${rank}위)\n칼바람 MMR: **${member.aramMmr}** (전체 ${aramRank}위)`
+    `**${name}** 님의 MMR: **${own.mmr}** (${standingLabel(own)})\n칼바람 MMR: **${aram.mmr}** (${standingLabel(aram)})`
   );
 }
